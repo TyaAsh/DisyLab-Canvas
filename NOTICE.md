@@ -2,7 +2,7 @@
 
 Copyright © 2026 DisyLab. All rights reserved.
 
-DisyLab v1.0.5 is proprietary source-available software. Public visibility of this repository does not grant permission to use the project commercially, redistribute it, sell it, rent it, white-label it, relicense it, or publish modified versions.
+DisyLab is proprietary source-available software. Public visibility of this repository does not grant permission to use the project commercially, redistribute it, sell it, rent it, white-label it, relicense it, or publish modified versions.
 
 The first-party source code, product interface, project name, logos, screenshots, documentation, and original visual assets are covered by the repository's [English license](LICENSE) and [Chinese license notice](LICENSE.zh-CN.md).
 
@@ -12,7 +12,7 @@ The canonical project repository is:
 
 https://github.com/TyaAsh/DisyLab-Canvas
 
-Official v1.0.5 builds and exported `.disy` workspace packages may contain the
+Official builds and exported `.disy` workspace packages may contain the
 non-secret provenance identifiers `ashhaveaniceday::disylab::origin` and
 `tya::infinite-canvas::2026`. These identifiers are authorship/provenance
 notices, not security controls or user tracking identifiers.

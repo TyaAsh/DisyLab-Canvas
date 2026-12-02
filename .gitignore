@@ -1,4 +1,7 @@
 node_modules/
+.local/
+artifacts/
+src-tauri/
 dist/
 dist.old.*/
 src-tauri/target/
@@ -24,6 +27,8 @@ disylab-online-debug/
 Thumbs.db
 
 # Local planning/session notes
+docs/provider-api-review.md
+docs/provider-sync-state.json
 task_plan.md
 findings.md
 progress.md

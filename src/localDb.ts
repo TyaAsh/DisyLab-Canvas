@@ -7,11 +7,12 @@
  * SPDX-FileCopyrightText: 2026 DisyLab
  * SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
  */
-import { normalizeAgentProjectSettings, type AgentProjectSettings } from './agentProject'
+import { withoutLegacyAgentSettings } from './agentProject'
 import type { FilmCheckpoint } from './skills/filmProduction'
+import { buildStorageInventory } from './storageInventory'
 
 const DATABASE_NAME = 'disy-infinite-local'
-const DATABASE_VERSION = 5
+const DATABASE_VERSION = 7
 const LEGACY_PROJECT_STORE = 'projects'
 const ASSET_STORE = 'assets'
 const WORKSPACE_PROJECT_STORE = 'workspace-projects'
@@ -64,7 +65,6 @@ export type WorkspaceProject = {
   canvasIds: string[]
   createdAt: string
   updatedAt: string
-  agentSettings?: AgentProjectSettings
 }
 
 export type WorkspaceCanvas = Omit<LocalProject, 'id'> & {
@@ -196,6 +196,7 @@ export function makeUniqueWorkspaceName(requestedName: string, existingNames: It
 }
 
 function normalizeWorkspaceSnapshotNames(snapshot: WorkspaceSnapshot) {
+  snapshot.projects = snapshot.projects.map(withoutLegacyAgentSettings)
   const projectNames: string[] = []
   snapshot.projects.forEach((project) => {
     project.name = makeUniqueWorkspaceName(typeof project.name === 'string' ? project.name : '', projectNames, '未命名项目')
@@ -264,6 +265,26 @@ function openDatabase() {
       }
       if (!database.objectStoreNames.contains(IMPORT_BACKUP_STORE)) {
         database.createObjectStore(IMPORT_BACKUP_STORE, { keyPath: 'id' })
+      }
+      // Remove retired Agent configuration from projects and import backups.
+      if (event.oldVersion < 7) {
+        const cursor = projects.openCursor()
+        cursor.onsuccess = () => {
+          const entry = cursor.result
+          if (!entry) return
+          const project = entry.value as WorkspaceProject
+          entry.update(withoutLegacyAgentSettings(project))
+          entry.continue()
+        }
+        const backups = transaction!.objectStore(IMPORT_BACKUP_STORE).openCursor()
+        backups.onsuccess = () => {
+          const entry = backups.result
+          if (!entry) return
+          const backup = entry.value as WorkspaceImportBackup
+          if (backup.snapshot?.projects) backup.snapshot.projects = backup.snapshot.projects.map(withoutLegacyAgentSettings)
+          entry.update(backup)
+          entry.continue()
+        }
       }
 
       // v2 and older stored one canvas as one "project". Copy it during the
@@ -379,29 +400,8 @@ export async function loadWorkspaceProject(id: string) {
 
 export async function saveWorkspaceProject(project: WorkspaceProject) {
   await runTransaction<void>([WORKSPACE_PROJECT_STORE], 'readwrite', (transaction) => {
-    const store = transaction.objectStore(WORKSPACE_PROJECT_STORE)
-    const request = store.get(project.id)
-    request.onsuccess = () => {
-      const current = request.result as WorkspaceProject | undefined
-      store.put({ ...project, agentSettings: current?.agentSettings ?? project.agentSettings })
-    }
+    transaction.objectStore(WORKSPACE_PROJECT_STORE).put(withoutLegacyAgentSettings(project))
   })
-}
-
-export async function updateProjectAgentSettings(projectId: string, update: (current: AgentProjectSettings) => AgentProjectSettings) {
-  let saved: AgentProjectSettings | undefined
-  await runTransaction<void>([WORKSPACE_PROJECT_STORE], 'readwrite', (transaction) => {
-    const store = transaction.objectStore(WORKSPACE_PROJECT_STORE)
-    const request = store.get(projectId)
-    request.onsuccess = () => {
-      const project = request.result as WorkspaceProject | undefined
-      if (!project) return
-      saved = normalizeAgentProjectSettings(update(normalizeAgentProjectSettings(project.agentSettings)))
-      store.put({ ...project, agentSettings: saved })
-    }
-  })
-  if (!saved) throw new Error('项目已不存在')
-  return saved
 }
 
 export async function renameWorkspaceProject(projectId: string, name: string) {
@@ -704,6 +704,54 @@ export async function listHistoryMedia(): Promise<HistoryMediaRecord[]> {
   } finally {
     database.close()
   }
+}
+
+async function readStorageStores(transaction: IDBTransaction) {
+  const stores = Array.from(transaction.objectStoreNames)
+  const values = await Promise.all(stores.map(name => requestResult(transaction.objectStore(name).getAll())))
+  return Object.fromEntries(stores.map((name,index)=>[name,values[index]]))
+}
+
+export async function inspectLocalStorage(liveReferences: unknown[] = []) {
+  const database = await openDatabase()
+  try {
+    return buildStorageInventory(await readStorageStores(database.transaction(Array.from(database.objectStoreNames),'readonly')),liveReferences)
+  } finally { database.close() }
+}
+
+/** Recheck references under the same write transaction that deletes the unused blobs. */
+export async function cleanUnusedHistoryMedia(liveReferences: unknown[] = []) {
+  const database=await openDatabase()
+  try {
+    const transaction=database.transaction(Array.from(database.objectStoreNames),'readwrite')
+    const complete=new Promise<void>((resolve,reject)=>{transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error ?? new Error('Storage cleanup aborted'))})
+    void complete.catch(()=>undefined)
+    try {
+      const inventory=buildStorageInventory(await readStorageStores(transaction),liveReferences)
+      for(const id of inventory.unusedMediaIds) transaction.objectStore(HISTORY_MEDIA_STORE).delete(id)
+      await complete
+      return inventory.unusedMediaIds
+    } catch(error) {
+      try{transaction.abort()}catch{/* The transaction may already have aborted. */}
+      await complete.catch(()=>undefined)
+      throw error
+    }
+  } finally {database.close()}
+}
+
+export async function deleteWorkspaceImportBackup() {
+  await runTransaction<void>([IMPORT_BACKUP_STORE],'readwrite',transaction=>{transaction.objectStore(IMPORT_BACKUP_STORE).clear()})
+}
+
+export async function deleteStorageArchive(kind: 'legacy' | 'checkpoints') {
+  if(kind==='legacy') {
+    await runTransaction<void>([LEGACY_PROJECT_STORE],'readwrite',transaction=>{transaction.objectStore(LEGACY_PROJECT_STORE).clear()})
+    return
+  }
+  await runTransaction<void>([WORKSPACE_DATA_STORE],'readwrite',transaction=>{
+    const request=transaction.objectStore(WORKSPACE_DATA_STORE).openCursor()
+    request.onsuccess=()=>{const cursor=request.result;if(!cursor)return;if(String(cursor.key).startsWith('film-checkpoint:'))cursor.delete();cursor.continue()}
+  })
 }
 
 function blobToDataUrl(blob: Blob) {
