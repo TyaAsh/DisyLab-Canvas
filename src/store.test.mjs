@@ -26,6 +26,16 @@ async function setup(t,settings,secrets={}) {
 }
 const models=[{id:'sd-2.5-720',name:'SD 2.5',capability:'video',enabled:true},{id:'MUSE_video',name:'Removed',capability:'video',enabled:true},{id:'alias',name:'Meta Muse Image',capability:'image',enabled:true}]
 
+test('model descriptions and billing units survive save and reload without serializing arbitrary metadata',async t=>{
+  const metadata={description:'固定计费视频',price:{amount:2.6,currency:'CNY',unit:'request'},sourceUrl:'https://apigo.hfsyapi.cn/pricing/model?name=sd-2.5-flash-720-fixed',apiKey:'must-not-persist'}
+  const {store,local}=await setup(t,{connections:[{id:'hf',baseUrl:'https://www.hfsyapi.cn/v1',name:'HFSY',models:[{id:'sd-2.5-flash-720-fixed',name:'SD fixed',capability:'video',enabled:true,metadata}]}]},{hf:'fake'})
+  assert.equal(store.getState().apiSettings.connections[0].models[0].metadata.price.unit,'request')
+  store.getState().saveApiSettings(store.getState().apiSettings)
+  const saved=JSON.parse(local.getItem('disy-api-settings')).connections[0].models[0].metadata
+  assert.equal(saved.description,metadata.description);assert.equal(saved.price.amount,2.6)
+  assert.equal(JSON.stringify(saved).includes('must-not-persist'),false)
+})
+
 test('startup removes cached retired models and provider credentials while preserving other configured models',async t=>{
   const {store,local,session}=await setup(t,{connections:[{id:'hf',baseUrl:'https://www.hfsyapi.cn/v1',name:'HFSY',models},{id:'retired',baseUrl:'https://muse.ai/',models:[]}],selectedTextModel:{connectionId:'hf',modelId:'MUSE_video'}},{hf:'fake-hf',retired:'fake-retired'})
   const settings=store.getState().apiSettings

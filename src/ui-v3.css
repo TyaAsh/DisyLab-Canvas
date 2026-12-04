@@ -1,0 +1,207 @@
+/* Copyright (c) 2026 DisyLab. SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
+ * 3.0 MATERIAL ONLY. Preserve existing palette, geometry and typography.
+ * Web approximation of glass optics, not Apple's native renderer.
+ */
+/* Typed tokens let a preset change interpolate on existing surfaces instead
+ * of swapping an entire background image or repainting a full-page overlay. */
+@property --material-floating-opacity { syntax:'<percentage>'; inherits:true; initial-value:82%; }
+@property --material-dialog-opacity { syntax:'<percentage>'; inherits:true; initial-value:90%; }
+@property --material-menu-opacity { syntax:'<percentage>'; inherits:true; initial-value:92%; }
+@property --material-blur { syntax:'<length>'; inherits:true; initial-value:24px; }
+@property --material-panel-blur { syntax:'<length>'; inherits:true; initial-value:28px; }
+@property --material-backdrop { syntax:'<color>'; inherits:true; initial-value:rgba(3,6,7,.4); }
+@property --canvas { syntax:'<color>'; inherits:true; initial-value:#070908; }
+@property --surface-strong { syntax:'<color>'; inherits:true; initial-value:#1c1f1d; }
+@property --dialog-surface { syntax:'<color>'; inherits:true; initial-value:#17191b; }
+@property --ink { syntax:'<color>'; inherits:true; initial-value:#f3f4f0; }
+@property --muted { syntax:'<color>'; inherits:true; initial-value:#989d97; }
+@property --material-muted { syntax:'<color>'; inherits:true; initial-value:#989d97; }
+html {
+  transition:--material-floating-opacity .36s cubic-bezier(.22,.68,.28,1),--material-dialog-opacity .36s cubic-bezier(.22,.68,.28,1),--material-menu-opacity .36s cubic-bezier(.22,.68,.28,1),--material-blur .36s ease,--material-panel-blur .36s ease,--material-backdrop .36s ease,--canvas .32s ease,--surface-strong .32s ease,--dialog-surface .32s ease,--ink .32s ease,--muted .32s ease,--material-muted .32s ease;
+}
+:root {
+  --material-blur: 24px;
+  --material-panel-blur: 28px;
+  --material-muted: #b4bcb5;
+  --material-floating-opacity: 82%;
+  --material-dialog-opacity: 90%;
+  --material-menu-opacity: 92%;
+  --disy-glass-panel: var(--surface-strong);
+  --disy-glass-border: var(--material-edge);
+  --disy-glass-shadow: var(--material-shadow);
+  --material-backdrop: rgba(3,6,7,.4);
+  --material-edge: rgba(255, 255, 255, .14);
+  --material-shadow: 0 18px 52px rgba(0, 0, 0, .36), 0 2px 6px rgba(0,0,0,.18), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .28);
+}
+/* Only optical properties belong here. Important overrides replace legacy
+ * important glass declarations; geometry remains owned by existing components.
+ * Pointer variables must resolve on the individual surface, never at root.
+ */
+body :is(.floating-chrome, .tool-rail, .canvas-navigation, .selection-action-toolbar,
+  .node-quick-toolbar, .clip-studio-dock, .video-node-controls, .node-search-panel,
+  .canvas-layers, .performance-monitor-panel, .credits-popover, .output-history-pill,
+  .node-menu, .node-context-menu, .image-more-menu, .multi-grid-menu, .editor-model-menu, .api-auth-select-menu,
+  .project-brand-menu, .canvas-switcher-menu, .group-color-palette, .group-icon-palette,
+  .video-model-menu, .prompt-optimize-model-menu, .video-parameter-menu,
+  .image-parameter-menu, .welcome-model-menu, .agent-select-menu, .video-mode-menu,
+  .generation-control-menu, .generation-quantity-menu,
+  .image-skill-popover, .agent-skill-menu, .agent-composer-popover, .agent-mention-menu,
+  .image-mention-menu, .skill-config-panel, .agent-panel, .model-information-panel,
+  .project-modal, .prompt-library-panel, .asset-library-modal, .generation-history-modal,
+  .api-manager-modal, .storage-modal, .skill-factory-modal, .confirm-dialog,
+  .create-project-dialog, .api-alert-dialog, .image-variant-gallery,
+  .transfer-modal, .project-dialog, .help-center-modal, .image-tool-dialog,
+  .output-history-modal, .api-modal, .project-settings-popover,
+  .text-node-editor, .image-node-editor, .video-floating-editor, .expanded-text-editor,
+  .prompt-editor-dialog, .prompt-creator-dialog, .project-settings-panel,
+  .agent-parameter-popover, .agent-image-parameter-popover, .video-reference-fit-panel,
+  .prompt-category-select-menu, .video-frame-capture-menu, .skill-usage-menu,
+  .welcome-agent-composer, .toolbox-panel, .material-preview-surface) {
+  --muted: var(--material-muted);
+  --material-tint: color-mix(in srgb, var(--surface-strong) var(--material-floating-opacity), transparent);
+  --material-background: radial-gradient(ellipse at 24% 0%, rgba(255, 255, 255, .025), transparent 65%), linear-gradient(145deg, rgba(255, 255, 255, .025), transparent 48%, rgba(255, 255, 255, .008)), linear-gradient(var(--material-tint), var(--material-tint));
+  --material-filter: blur(var(--material-blur)) saturate(135%);
+  background: var(--material-background) !important;
+  border-color: var(--material-edge) !important;
+  box-shadow: var(--material-shadow) !important;
+  -webkit-backdrop-filter: var(--material-filter) !important;
+  backdrop-filter: var(--material-filter) !important;
+}
+/* Replace opaque desktop/composer overrides without touching their geometry. */
+body .desktop-window-frame .disy-shell :is(.canvas-layers.is-floating, .agent-panel),
+body .agent-composer-toolbar .agent-select-menu.is-floating[popover],
+body .agent-select-menu.is-floating.is-composer-menu[popover],
+body .agent-select-menu.is-conversation,
+body .agent-select-menu.is-floating[popover] {
+  background: var(--material-background) !important;
+  -webkit-backdrop-filter: var(--material-filter) !important;
+  backdrop-filter: var(--material-filter) !important;
+}
+/* Text-heavy surfaces retain the original panel hue with denser masking. */
+body :is(.agent-panel, .project-modal, .prompt-library-panel, .asset-library-modal,
+  .generation-history-modal, .api-manager-modal, .storage-modal, .skill-factory-modal,
+  .confirm-dialog, .create-project-dialog, .api-alert-dialog, .skill-config-panel,
+  .transfer-modal, .project-dialog, .help-center-modal, .image-tool-dialog,
+  .output-history-modal, .api-modal, .prompt-editor-dialog, .prompt-creator-dialog,
+  .expanded-text-editor, .toolbox-panel) {
+  --material-tint: color-mix(in srgb, var(--dialog-surface) var(--material-dialog-opacity), transparent);
+  --material-blur: var(--material-panel-blur);
+}
+body :is(.node-menu, .node-context-menu, .editor-model-menu, .video-model-menu, .model-information-panel,
+  .prompt-optimize-model-menu, .video-parameter-menu, .image-parameter-menu,
+  .welcome-model-menu, .agent-select-menu, .api-auth-select-menu,
+  .generation-control-menu, .agent-composer-popover, .image-skill-popover) {
+  --material-tint: color-mix(in srgb, var(--surface-strong) var(--material-menu-opacity), transparent);
+}
+
+/* One noninteractive portal follows the hovered surface. Geometry here copies
+ * the target's measured bounds/radius; no application geometry is modified.
+ * Only the 1px rim responds to the pointer. The interior is never illuminated. */
+@property --glass-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 315deg;
+}
+body [data-glass-optics] {
+  all: initial;
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  display: block !important;
+  pointer-events: none !important;
+  overflow: hidden;
+  box-sizing: border-box;
+  contain: layout style;
+  transition: --glass-angle 640ms cubic-bezier(.22, .68, .28, 1);
+}
+body [data-glass-optics]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+body [data-glass-optics]::before {
+  padding: 1px;
+  background: conic-gradient(from var(--glass-angle, 315deg), rgba(255,255,255,.12), rgba(255,255,255,.006) 17%, transparent 32%, rgba(255,255,255,.025) 51%, transparent 68%, rgba(255,255,255,.006) 83%, rgba(255,255,255,.12));
+  animation: disy-glass-edge-in 430ms ease-out 90ms both;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+@keyframes disy-glass-edge-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* Preserve the established performance and drag contracts. */
+body .disy-shell:is(.is-node-dragging, .is-canvas-interacting) :is(
+  .floating-chrome, .tool-rail, .canvas-navigation, .node-quick-toolbar,
+  .selection-action-toolbar, .video-node-controls, .agent-panel, .canvas-layers,
+  .image-node-editor, .text-node-editor, .video-floating-editor),
+body .canvas-layers.is-panel-dragging,
+body .agent-panel:is(.is-dragging, .is-resizing) {
+  --material-background: var(--surface-strong) !important;
+  --material-filter: none !important;
+  background: var(--surface-strong) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .22) !important;
+}
+body .disy-shell.is-performance-mode :is(.floating-chrome,.tool-rail,.canvas-navigation,.node-quick-toolbar,.selection-action-toolbar,.video-node-controls,.agent-panel,.canvas-layers,.image-node-editor,.text-node-editor,.video-floating-editor) {
+  --material-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+/* The panel owns its blur. Blurring its full-screen ancestor hides the
+ * backdrop before the material can sample it, making every preset look alike. */
+html[data-material-appearance] body :is(.modal-backdrop,.project-modal-backdrop,.asset-library-backdrop,.prompt-library-backdrop,.output-history-backdrop,.transfer-backdrop,.create-project-backdrop,.confirm-backdrop,.api-alert-backdrop,.image-tool-backdrop) {
+  background:var(--material-backdrop) !important;
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+html[data-material-appearance="solid"] {
+  --material-floating-opacity:100%;
+  --material-dialog-opacity:100%;
+  --material-menu-opacity:100%;
+  --material-blur:0px;
+  --material-panel-blur:0px;
+  --material-backdrop:rgba(3,6,7,.48);
+}
+html[data-material-appearance="clear"] {
+  --material-floating-opacity:76%;
+  --material-dialog-opacity:72%;
+  --material-menu-opacity:86%;
+  --material-blur:14px;
+  --material-panel-blur:18px;
+  --material-muted:#d3dad4;
+  --material-backdrop:rgba(3,6,7,.14);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html:not([data-material-appearance]) body [class] {
+    --material-tint: var(--surface-strong) !important;
+    --material-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  body [class] {
+    --material-tint: var(--surface-strong) !important;
+    --material-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body * { --material-tint: var(--surface-strong) !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { transition:none; }
+  body [data-glass-optics] { display: none !important; }
+  .disy-shell *, .disy-shell *::before, .disy-shell *::after, .anchored-popover, .anchored-popover * {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

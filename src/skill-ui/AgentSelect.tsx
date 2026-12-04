@@ -55,9 +55,10 @@ function ModelBrandMark({ brand }: { brand: ModelBrand }) {
   const meta = brandMeta[brand]
   return (
     <span
+      className="agent-model-brand"
       aria-hidden="true"
       title={meta.label}
-      style={{ ...brandMarkStyle, color: meta.color, background: meta.background }}
+      style={{ ...brandMarkStyle, '--model-brand-color': meta.color, color: meta.color, background: meta.background } as CSSProperties}
     >
       {meta.glyph}
     </span>
@@ -163,7 +164,7 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
         {option.brand && <ModelBrandMark brand={option.brand} />}
         {!option.brand && option.icon && <span className="agent-select-option-icon" aria-hidden="true">{option.icon}</span>}
         {variant === 'conversation' && <MessageCircle size={15} aria-hidden="true" />}
-        <span className="agent-select-option-text"><strong>{option.label}</strong>{option.detail && <small>{option.detail}</small>}</span>
+        <span className="agent-select-option-text"><strong>{option.label}</strong>{option.detail && <small title={option.detail}>{option.detail}</small>}</span>
       </span>
       {option.value === value && <Check size={14} aria-hidden="true" />}
     </button>

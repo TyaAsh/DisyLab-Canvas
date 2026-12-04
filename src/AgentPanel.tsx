@@ -18,7 +18,7 @@ import { AGENT_VIDEO_WORKFLOWS, composerVideoInputIssue, composerVideoMode, norm
 import { videoFileType } from './videoReference'
 import { loadVideoThumbnailPoster, VideoReferenceThumbnail } from './VideoReferenceThumbnail'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowLeft, ArrowUp, ArrowUpRight, BrainCircuit, Box, Check, ChevronDown, CircleHelp, Copy, FilePlus2, FileText, Film, Focus, ImagePlus, ImageUp, KeyRound, Link2, ListTodo, LoaderCircle, LockKeyhole, MessageCircle, MessagesSquare, MousePointer2, PanelRight, Pencil, PictureInPicture2, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2, WandSparkles, Wrench, X, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowUp, BrainCircuit, Box, Check, ChevronDown, CircleHelp, Copy, FilePlus2, FileText, Film, Focus, ImagePlus, ImageUp, KeyRound, Link2, ListTodo, LoaderCircle, LockKeyhole, MessageCircle, MessagesSquare, MousePointer2, PanelRight, Pencil, PictureInPicture2, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2, WandSparkles, Wrench, X, Zap } from 'lucide-react'
 import { AGENT_REFERENCE_PURPOSES, compactReferenceName, normalizeAgentMessageContent, reconcileAgentImagePlanSpecs, type AgentContextReference, type AgentImagePlan, type AgentImageReference, type AgentMessage, type AgentTextPlan, type AgentTurnOptions, type AgentVideoPlan, type AgentWebReference } from './agent'
 import { AgentWebDisclosure, AgentWebReferenceCard, AgentWebReferenceInput } from './skill-ui/AgentWebReference'
 import { resolveImageModelOptions, type ImageOutput, type ImageGenerationOptions } from './imageApi'
@@ -39,7 +39,7 @@ import type { FilmReview, FilmReviewAnswer } from './skills/filmProduction'
 import type { SkillManifest } from './skills/types'
 
 export type AgentModelOption = {
-  key: string; name: string; connectionName: string; outputs?: readonly ImageOutput[]
+  key: string; name: string; connectionName: string; description?: string; outputs?: readonly ImageOutput[]
   imageParameters?: { baseUrl: string; modelId: string; ratios: SelectOption[]; resolutions: SelectOption[]; qualities: SelectOption[]; maxReferences?: number }
   videoParameters?: { ratios: SelectOption[]; resolutions: SelectOption[]; durations: SelectOption[]; modes?: Array<SelectOption & { detail?: string }>; editing?: VideoEditingOptions }
 }
@@ -140,6 +140,8 @@ type Props = {
   textPlans: AgentTextPlan[]
   references: AgentImageReference[]
   pendingReferences: AgentImageReference[]
+  pendingTextNodes?: { id: string; name: string }[]
+  onPendingTextNodesConsumed?: () => void
   candidates: AgentImageReference[]
   styleCandidates: { id: string; name: string; keyword: string }[]
   textCandidates: { id: string; name: string }[]
@@ -376,9 +378,6 @@ export function AgentPanel(props: Props) {
   const draftOutputIntent = draftImageModel ? imageOutputIntent(generationSettings.output ? `输出格式：${IMAGE_OUTPUT_LABELS[generationSettings.output]}` : draftInvocationText, draftImageModel.outputs) : undefined
   const acceptsVideoReference = attachedSkill ? attachedSkill.kind === 'video' : composerMode !== 'image'
   const modeAcceptsReference = (reference: AgentImageReference) => reference.kind !== 'video' || acceptsVideoReference
-  const modelMentionGroups = [
-    ['text', '对话模型', props.textModels], ['image', '图像模型', props.imageModels], ['video', '视频模型', props.videoModels],
-  ] as const
   const mentionCandidates = [
     ...props.candidates.filter(modeAcceptsReference).map((reference) => ({
       key: reference.nodeId, name: reference.name, kind: reference.kind === 'video' ? '画布视频' : '画布图片',
@@ -907,6 +906,11 @@ export function AgentPanel(props: Props) {
     setPromptError('')
   }, [props.activeConversationId])
   useEffect(() => {
+    if (!props.pendingTextNodes?.length) return
+    setTurnTextNodes(current => [...new Map([...current, ...props.pendingTextNodes!].map(node => [node.id, node])).values()])
+    props.onPendingTextNodesConsumed?.()
+  }, [props.pendingTextNodes, props.activeConversationId])
+  useEffect(() => {
     if (!mentionOpen) return
     document.getElementById(`${mentionMenuId}-${mentionIndex}`)?.scrollIntoView({ block: 'nearest' })
   }, [mentionOpen, mentionIndex, mentionMenuId])
@@ -1119,7 +1123,7 @@ export function AgentPanel(props: Props) {
           <summary>查看提示词和设置</summary>
         <div className="agent-image-plan-field agent-image-plan-model">
           <span>图像模型{plan.modelMention ? ' · 本轮指定' : ''}</span>
-          {plan.modelLocked ? <div className="agent-plan-locked-model"><ImagePlus size={15} /><span>{imageModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect variant="floating" ariaLabel="选择本次图像模型" disabled={disabled} value={imageModelAvailable ? imageModelKey : ''} placeholder="选择图像模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: model.connectionName, brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />} onChange={(key) => { const [imageConnectionId = '', imageModelId = ''] = key.split('::'); const chosen = props.imageModels.find((model) => model.key === key); props.onPlanChange(plan.id, { imageConnectionId, imageModelId, modelMention: chosen && { key, name: chosen.name } }) }} />}
+          {plan.modelLocked ? <div className="agent-plan-locked-model"><ImagePlus size={15} /><span>{imageModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect variant="floating" ariaLabel="选择本次图像模型" disabled={disabled} value={imageModelAvailable ? imageModelKey : ''} placeholder="选择图像模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />} onChange={(key) => { const [imageConnectionId = '', imageModelId = ''] = key.split('::'); const chosen = props.imageModels.find((model) => model.key === key); props.onPlanChange(plan.id, { imageConnectionId, imageModelId, modelMention: chosen && { key, name: chosen.name } }) }} />}
         </div>
         <label className="agent-image-plan-field"><span>提示词</span><textarea value={plan.prompt} disabled={disabled} onChange={(event) => props.onPlanChange(plan.id, { prompt: event.target.value })} aria-label="编辑图像方案提示词" /></label>
         {plan.status === 'ready' && <div className="agent-image-plan-specs" role="group" aria-label="确认本次生成规格">
@@ -1236,7 +1240,6 @@ export function AgentPanel(props: Props) {
   const renderDirectionChoices = (plans: AgentImagePlan[]) => {
     const selectablePlans = plans.filter((plan) => plan.deliverableIndex === undefined && (plan.status === 'proposed' || plan.status === 'ready'))
     if (selectablePlans.length < 2) return null
-    if (!selectablePlans.length) return null
     const planIds = selectablePlans.map((plan) => plan.id)
     const proposedIds = selectablePlans.filter((plan) => plan.status === 'proposed').map((plan) => plan.id)
     return (
@@ -1312,7 +1315,7 @@ export function AgentPanel(props: Props) {
         </div>
         <div className="agent-image-batch-model">
           <AgentSelect variant="floating" className="agent-batch-model-select" ariaLabel="为所选图片选择模型" disabled={busy || !selected.length} value={batchModelKey}
-            placeholder="为所选图片选择模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: model.connectionName, brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />}
+            placeholder="为所选图片选择模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />}
             onChange={(value) => setBatchModelKeys((current) => ({ ...current, [key]: value }))} />
           <button type="button" disabled={busy || !batchModelKey || !selected.length} onClick={() => {
             const model = props.imageModels.find(({ key }) => key === batchModelKey)
@@ -1737,7 +1740,7 @@ export function AgentPanel(props: Props) {
                 <label className="agent-preferences-label">对话模型</label>
                 <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="对话模型" value={props.textModelKey} placeholder="选择对话模型" options={props.textModels.map(model => ({ value: model.key, label: model.name, brand: getModelBrand(model.name) }))} icon={<MessageCircle size={14} />} onChange={props.onTextModelChange} />
                 {composerMode === 'agent' ? <div className="agent-preferences-tabs" role="tablist" aria-label="生成模型类型">{['image', 'video'].map(tab => <button type="button" role="tab" aria-selected={preferenceTab === tab} key={tab} onClick={() => setPreferenceTab(tab)}>{tab === 'image' ? '图像' : '视频'}</button>)}</div> : <span className="agent-preferences-label">{composerMode === 'image' ? '图像模型' : '视频模型'}</span>}
-                {automaticModels ? <div className="agent-preferences-automatic"><Sparkles size={16} /><span>Agent 自动选择{preferenceTab === 'image' ? '图像' : '视频'}模型</span></div> : <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="生成模型偏好" value={preferenceTab === 'image' ? props.imageModelKey : props.videoModelKey} placeholder={(preferenceTab === 'image' ? props.imageModels : props.videoModels).length ? '请选择具体模型' : '暂无可用模型，请先配置'} disabled={!(preferenceTab === 'image' ? props.imageModels : props.videoModels).length} options={(preferenceTab === 'image' ? props.imageModels : props.videoModels).map(model => ({ value: model.key, label: model.name, detail: model.connectionName, brand: getModelBrand(model.name) }))} icon={<Sparkles size={14} />} onChange={preferenceTab === 'image' ? props.onImageModelChange : props.onVideoModelChange} />}
+                {automaticModels ? <div className="agent-preferences-automatic"><Sparkles size={16} /><span>Agent 自动选择{preferenceTab === 'image' ? '图像' : '视频'}模型</span></div> : <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="生成模型偏好" value={preferenceTab === 'image' ? props.imageModelKey : props.videoModelKey} placeholder={(preferenceTab === 'image' ? props.imageModels : props.videoModels).length ? '请选择具体模型' : '暂无可用模型，请先配置'} disabled={!(preferenceTab === 'image' ? props.imageModels : props.videoModels).length} options={(preferenceTab === 'image' ? props.imageModels : props.videoModels).map(model => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<Sparkles size={14} />} onChange={preferenceTab === 'image' ? props.onImageModelChange : props.onVideoModelChange} />}
                 <p>{automaticModels ? '由 Agent 根据任务选择模型，可在生成确认卡中调整。' : '使用你指定的模型，生成确认卡中不再切换模型。'}</p>
               </section>}
               </>}
@@ -1749,7 +1752,7 @@ export function AgentPanel(props: Props) {
                 ariaLabel={mediaKind === 'image' ? '生图模型' : '视频模型'}
                 value={mediaModel?.key ?? ''}
                 placeholder={mediaKind === 'image' ? '选择生图模型' : '选择视频模型'}
-                options={mediaModels.map(model => ({ value: model.key, label: model.name, detail: model.connectionName, brand: getModelBrand(model.name) }))}
+                options={mediaModels.map(model => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))}
                 icon={mediaKind === 'image' ? <ImagePlus size={14}/> : <Film size={14}/>}
                 onChange={(key) => { (mediaKind === 'image' ? setManualImageModelKey : setManualVideoModelKey)(key); setPromptError('') }} />
                 : <button type="button" className="agent-configure-model" onClick={props.onOpenApiSettings}

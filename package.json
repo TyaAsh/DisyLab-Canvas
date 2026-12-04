@@ -16,16 +16,19 @@
   },
   "scripts": {
     "dev": "vite --strictPort",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/build-light-theme.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
-    "test": "npm run test:i18n && npm run test:providers && npm run test:relay && npm run test:toolbox && npm run check:prompt-library",
+    "test:ui": "node src/glassMotion.test.mjs && node src/appearance.test.mjs && node src/cameraWheel.test.mjs",
+    "test": "npm run test:i18n && npm run test:providers && npm run test:creation && npm run test:relay && npm run test:toolbox && npm run test:ui && npm run check:prompt-library",
+    "test:creation": "node src/creationHistory.test.mjs && node src/assetOrganization.test.mjs && node src/storyboardUi.test.mjs && node src/directorSettings.test.mjs",
     "test:i18n": "node --test src/i18n/i18n.test.mjs src/imageParameterOptions.test.mjs",
     "test:toolbox": "node --disable-warning=ExperimentalWarning --test src/watermark.test.mjs",
     "test:relay": "node --test functions/relay.test.mjs",
     "test:providers": "node --test src/storageInventory.test.mjs src/providerCatalogSync.test.mjs src/store.test.mjs src/textModelPolicy.test.mjs src/textRequestHistory.test.mjs src/providerLifecycle.test.mjs src/imageApi.test.mjs src/nodeReferences.test.mjs src/videoReferenceImageFit.test.mjs src/videoThumbnail.test.mjs src/agentRuntime.test.mjs src/promptOptimization.test.mjs",
     "check:prompt-library": "node scripts/check-prompt-library-integrity.mjs",
-    "start": "node scripts/start-local.mjs"
+    "start": "node scripts/start-local.mjs",
+    "predev": "node scripts/build-light-theme.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
