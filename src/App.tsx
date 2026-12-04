@@ -57,6 +57,9 @@ import { VideoReferenceThumbnail, loadVideoThumbnailSource, showVideoThumbnailFr
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
+import { Map as MapIcon } from 'lucide-react'
+import { CanvasUtilities } from './CanvasUtilities'
+
 const LightingSpherePreview = lazy(() => import('./LightingSpherePreview'))
 import {
   ArrowLeft,
@@ -2394,6 +2397,7 @@ const LuminousEdge = memo(function LuminousEdge({
   sourcePosition,
   targetPosition,
   style,
+  data,
 }: EdgeProps) {
   const [path] = getBezierPath({
     sourceX,
@@ -2404,6 +2408,7 @@ const LuminousEdge = memo(function LuminousEdge({
     targetPosition,
     curvature: 0.36,
   })
+  const focused = Boolean(data?.nodeFocused)
   const gradientId = `edge-gradient-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 
   return (
@@ -2422,24 +2427,24 @@ const LuminousEdge = memo(function LuminousEdge({
           <stop offset="100%" stopColor="var(--edge-end)" />
         </linearGradient>
       </defs>
-      <path
+      {focused && <path
         d={path}
         className="luminous-edge-glow"
         stroke={`url(#${gradientId})`}
         vectorEffect="non-scaling-stroke"
-      />
+      />}
       <BaseEdge
         id={id}
         path={path}
         className="luminous-edge-core"
         interactionWidth={22}
-        style={{ ...style, stroke: `url(#${gradientId})` }}
+        style={{ ...style, stroke: focused ? `url(#${gradientId})` : 'var(--edge-middle)' }}
       />
-      <path
+      {focused && <path
         d={path}
         className="luminous-edge-flow"
         vectorEffect="non-scaling-stroke"
-      />
+      />}
     </>
   )
 })
@@ -3593,6 +3598,7 @@ function App() {
   const [projectImportMode, setProjectImportMode] = useState<'replace' | 'merge'>('merge')
   const [hasImportBackup, setHasImportBackup] = useState(false)
   const transferBusy = Boolean(transferProgress)
+  const [showMinimap, setShowMinimap] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
   const [canvasZoom, setCanvasZoom] = useState(1)
   const [canvasViewport, setCanvasViewport] = useState({ x: 0, y: 0 })
@@ -4197,7 +4203,7 @@ function App() {
       window.cancelAnimationFrame(frame)
       detach()
     }
-  }, [activeCanvasId, activeProjectId, getViewport, setCenter])
+  }, [activeCanvasId, activeProjectId, getViewport, setCenter, showMinimap])
 
   const resetCanvasHistory = useCallback((nextNodes: CanvasNode[], nextEdges: Edge[]) => {
     if (historyCaptureTimerRef.current !== null) window.clearTimeout(historyCaptureTimerRef.current)
@@ -13396,7 +13402,14 @@ function App() {
     const collapsedParentByChildId = new Map(nodes
       .filter((node) => node.parentId && collapsedGroupIds.has(node.parentId))
       .map((node) => [node.id, node.parentId!] as const))
-    if (!groupIds.size && !collapsedParentByChildId.size) return edges
+    const focusedIds = new Set(nodes.filter(node => node.selected).map(node => node.id))
+    const displayEdges = edges.map(edge => {
+      const nodeFocused = [edge.source, edge.target, collapsedParentByChildId.get(edge.source), collapsedParentByChildId.get(edge.target)]
+        .some(id => id !== undefined && focusedIds.has(id))
+      const className = [edge.className?.replace(/\bis-node-focused\b/g, '').trim(), nodeFocused ? 'is-node-focused' : ''].filter(Boolean).join(' ')
+      return { ...edge, className, data: { ...edge.data, nodeFocused } }
+    })
+    if (!groupIds.size && !collapsedParentByChildId.size) return displayEdges
 
     const nodeById = new Map(nodes.map((node) => [node.id, node]))
     const getNodeCenter = (nodeId: string) => {
@@ -13419,7 +13432,7 @@ function App() {
 
     // Groups are layout-only. While collapsed, crossing edges terminate on the
     // folder shell; canonical child-to-node edges stay untouched for expansion.
-    return edges.flatMap((edge) => {
+    return displayEdges.flatMap((edge) => {
       if (groupIds.has(edge.source) || groupIds.has(edge.target)) return []
       const collapsedSourceGroupId = collapsedParentByChildId.get(edge.source)
       const collapsedTargetGroupId = collapsedParentByChildId.get(edge.target)
@@ -16043,9 +16056,7 @@ function App() {
         </ImageGenerationProgressContext.Provider>
         </ActiveGenerationNodesContext.Provider>
 
-        {/* Render outside ReactFlow's internal stacking context so node editors
-            and contextual toolbars can never cover the protected minimap. */}
-        <MiniMap
+        {showMinimap && <MiniMap
           key={`minimap-${activeProjectId}-${activeCanvasId}`}
           className="disy-minimap"
           position="bottom-left"
@@ -16057,7 +16068,7 @@ function App() {
           pannable
           zoomable
           ariaLabel="画布小地图，可拖拽导航"
-        />
+        />}
 
         <AnimatePresence>
           {imageTool && (() => {
@@ -16272,7 +16283,7 @@ function App() {
                 <header><div><span>{imageTool.mode === 'grid' ? <Grid3X3 size={17} /> : imageTool.mode === 'crop' ? <Crop size={17} /> : imageTool.mode === 'expand' ? <Expand size={17} /> : imageTool.mode === 'studio' ? <Lightbulb size={17} /> : imageTool.mode === 'color' ? <Palette size={17} /> : imageTool.mode === 'local-edit' ? <MessageCircle size={17} /> : <Scissors size={17} />}</span><div><strong>{imageTool.mode === 'grid' ? '宫格切分' : imageTool.mode === 'crop' ? '本地裁剪' : imageTool.mode === 'expand' ? '自由区域扩图' : imageTool.mode === 'studio' ? '打光' : imageTool.mode === 'color' ? '调色' : imageTool.mode === 'local-edit' ? '局部修改' : '局部修改'}</strong><small>{imageTool.mode === 'grid' ? '拖动辅助线定义每一张输出图片' : imageTool.mode === 'crop' ? '调整裁剪区域并保留原图，处理不消耗积分' : imageTool.mode === 'expand' ? '拖动画布边界，编辑画面延展提示词' : imageTool.mode === 'studio' ? '在左侧光场拖动光源，调整亮度、色温与轮廓光' : imageTool.mode === 'color' ? '实时预览基础影调与白平衡，确认后生成新版本' : imageTool.mode === 'local-edit' ? '点击图片标记需要调整的位置，最多 10 处' : ''}</small></div></div><button type="button" onClick={() => setImageTool(null)} aria-label="关闭"><X size={17} /></button></header>
                 <div className="image-tool-content">
                   <div className={`image-tool-stage mode-${imageTool.mode}${imageToolZoomable ? ' is-zoomable' : ''}${imageTool.mode === 'expand' ? ' is-pannable' : ''}`} ref={imageToolStageRef} onPointerDown={imageTool.mode === 'expand' ? startImageToolPan : undefined}>
-                    <div className="image-tool-image-plane" ref={imageToolPlaneRef} onPointerDown={addLocalEditMark} style={{ aspectRatio: imageTool.mode === 'expand' ? `${expandSize.width} / ${expandSize.height}` : `${imageToolSourceSize.width} / ${imageToolSourceSize.height}`, ...(imageTool.mode !== 'expand' ? { width: `min(100%, ${Math.max(1, Math.round(Math.max(160, Math.min(500, window.innerHeight - 250)) * imageToolSourceSize.width / Math.max(1, imageToolSourceSize.height)))}px)` } : {}), ...(imageToolZoomable ? { transform: `translate(${imageToolView.x}px, ${imageToolView.y}px) scale(${imageToolView.scale})` } : {}) }}>
+                    <div className="image-tool-image-plane" ref={imageToolPlaneRef} onPointerDown={addLocalEditMark} style={imageTool.mode === 'studio' ? undefined : { aspectRatio: imageTool.mode === 'expand' ? `${expandSize.width} / ${expandSize.height}` : `${imageToolSourceSize.width} / ${imageToolSourceSize.height}`, ...(imageTool.mode !== 'expand' ? { width: `min(100%, ${Math.max(1, Math.round(Math.max(160, Math.min(500, window.innerHeight - 250)) * imageToolSourceSize.width / Math.max(1, imageToolSourceSize.height)))}px)` } : {}), ...(imageToolZoomable ? { transform: `translate(${imageToolView.x}px, ${imageToolView.y}px) scale(${imageToolView.scale})` } : {}) }}>
                       <img src={imageTool.mode === 'local-edit' && showLocalEditResult && localEditResult ? localEditResult.url : sourceUrl} alt={imageTool.mode === 'local-edit' && showLocalEditResult && localEditResult ? '修改候选' : '编辑原图'} draggable={false} style={imageTool.mode === 'color' ? { filter: colorFilter } : undefined} />
                       {imageTool.mode === 'color' && <i className="color-temperature-overlay" style={{ backgroundColor: colorAdjustments.temperature >= 0 ? '#ff8a45' : '#69aaff', opacity: Math.abs(colorAdjustments.temperature) / 260, boxShadow: `inset 0 0 0 999px ${colorAdjustments.tint >= 0 ? 'rgba(224,72,190,' : 'rgba(62,194,120,'}${Math.abs(colorAdjustments.tint) / 420})` }} />}
                       {imageTool.mode === 'grid' && <>{gridGuides.vertical.map((guide, index) => renderGridGuide('vertical', guide, index))}{gridGuides.horizontal.map((guide, index) => renderGridGuide('horizontal', guide, index))}</>}
@@ -17009,6 +17020,7 @@ function App() {
         />
 
         <div className="canvas-navigation" aria-label="画布导航和缩放">
+          <button type="button" className={showMinimap ? 'is-active' : ''} aria-label={showMinimap ? '关闭小地图' : '打开小地图'} title={showMinimap ? '关闭小地图' : '打开小地图'} aria-pressed={showMinimap} onClick={() => setShowMinimap(visible => !visible)}><MapIcon size={16} /></button>
           <button
             className={showGrid ? 'is-active' : ''}
             aria-label={showGrid ? '隐藏网格' : '显示网格'}
@@ -17575,30 +17587,10 @@ function App() {
           </motion.section>}
         </AnimatePresence>
 
-        <button
-          type="button"
-          className={`toolbox-launcher ${toolboxOpen ? 'is-active' : ''}`}
-          aria-label="打开文件工具箱"
-          aria-expanded={toolboxOpen}
-          data-tooltip="文件工具箱"
-          onClick={toolboxOpen ? closeToolbox : openToolbox}
-        >
-          <BriefcaseBusiness size={18} />
-        </button>
-
+        <CanvasUtilities onToolbox={openToolbox} onHelp={() => setHelpOpen(true)} />
         <Suspense fallback={null}>
           {toolboxLoaded && <ToolboxPanel open={toolboxOpen} onClose={closeToolbox} />}
         </Suspense>
-
-        <button
-          type="button"
-          className="help-launcher"
-          aria-label="打开快捷键大全和使用指南"
-          data-tooltip="快捷键大全 · 使用指南"
-          onClick={() => setHelpOpen(true)}
-        >
-          <CircleHelp size={21} />
-        </button>
 
         <AnimatePresence>
           {helpOpen && (
