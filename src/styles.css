@@ -6547,8 +6547,9 @@ label.skill-category-member:hover, label.skill-category-member:has(input:checked
   .tool-rail .mobile-rail-only { display: none !important; }
 
   .help-launcher,
-  .toolbox-launcher,
-  .disy-minimap { display: none !important; }
+  .toolbox-launcher { display: none !important; }
+  .disy-minimap { left:8px !important; bottom:calc(var(--mobile-dock-bottom) + 124px) !important; }
+  .canvas-utilities { right:16px; bottom:calc(var(--mobile-dock-bottom) + 132px); }
 
   .canvas-navigation { right: max(8px, env(safe-area-inset-right)); bottom: calc(var(--mobile-dock-bottom) + 70px); width: 168px; height: 44px; padding: 4px; border-radius: 14px; }
   .canvas-navigation button { width: 36px; height: 36px; flex: 1; }
