@@ -15,8 +15,8 @@ function rank(model: TextModelDescriptor): number[] {
   const light = /mini|nano|lite|haiku|luna/.test(text)
   const premium = /\bpro\b|astra|opus|reasoner|\br1\b|thinking/.test(text)
   const version = text.match(/gpt[\s-]*(\d+)(?:[.-](\d+))?/)
-    ?? text.match(/claude[\s-]*(?:sonnet|opus|haiku)?[\s-]*(\d+)(?:[.-](\d+))?/)
-    ?? text.match(/(?:sonnet|opus|haiku)[\s-]*(\d+)(?:[.-](\d+))?/)
+    ?? text.match(/claude[\s-]*(?:sonnet|opus|haiku|fable)?[\s-]*(\d+)(?:[.-](\d+))?/)
+    ?? text.match(/(?:sonnet|opus|haiku|fable)[\s-]*(\d+)(?:[.-](\d+))?/)
     ?? text.match(/deepseek[\s-]*v?(\d+)(?:[.-](\d+))?/)
   return [specialized ? 0 : 1, light ? 0 : premium ? 1 : 2,
     Number(version?.[1] ?? 0), Number(version?.[2] ?? 0),
@@ -35,10 +35,25 @@ export function rankTextModels<T extends TextModelDescriptor>(models: readonly T
   })
 }
 export function mainstreamTextModelIds<T extends TextModelDescriptor>(models: readonly T[]): Set<string> {
-  return new Set(['gpt', 'claude', 'deepseek'].flatMap(family => {
-    const best = rankTextModels(models.filter(model => textModelFamily(model) === family && rank(model)[0] === 1), family)[0]
-    return best ? [best.id] : []
-  }))
+  const buckets = new Map<string, T[]>()
+  for (const model of models) {
+    if (rank(model)[0] !== 1) continue
+    const text = `${model.id} ${model.name}`.toLowerCase()
+    const family = textModelFamily(model)
+    if (family === 'other') continue
+    // One current version of each Claude/DeepSeek product line; GPT keeps
+    // general, high-capability and lightweight representatives, not old snapshots.
+    const line = family === 'claude' ? text.match(/sonnet|opus|haiku|fable/)?.[0] ?? 'general'
+      : family === 'deepseek' ? /flash/.test(text) ? 'flash' : /pro/.test(text) ? 'pro' : /reasoner|\br1\b/.test(text) ? 'reasoner' : 'chat'
+      : /mini|nano|luna/.test(text) ? 'light' : /astra|\bpro\b/.test(text) ? 'premium' : 'general'
+    const key = `${family}:${line}`
+    buckets.set(key, [...buckets.get(key) ?? [], model])
+  }
+  return new Set([...buckets.values()].map(rows => [...rows].sort((a, b) => {
+    const ar = rank(a), br = rank(b)
+    for (const index of [2, 3, 4, 1, 5, 6]) if (ar[index] !== br[index]) return br[index] - ar[index]
+    return a.id.localeCompare(b.id)
+  })[0].id))
 }
 
 /** Wait for completion or explicit cancellation; retries require user approval. */

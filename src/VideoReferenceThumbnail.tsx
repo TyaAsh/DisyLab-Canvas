@@ -71,6 +71,7 @@ export async function loadVideoThumbnailSource(reference: VideoThumbnailSource) 
 
 export function VideoReferenceThumbnail({ reference, name, lazy = false }: { reference: VideoThumbnailSource; name?: string; lazy?: boolean }) {
   const [resolvedUrl, setResolvedUrl] = useState<string>()
+  const [fallbackUrl,setFallbackUrl]=useState<string>()
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(!lazy)
   const previewRef = useRef<HTMLSpanElement>(null)
@@ -85,15 +86,28 @@ export function VideoReferenceThumbnail({ reference, name, lazy = false }: { ref
   useEffect(() => {
     if (!visible) return
     let disposed = false
+    let fallbackObjectUrl:string|undefined
     setError('')
     setResolvedUrl(undefined)
+    setFallbackUrl(undefined)
     void loadVideoThumbnailPoster(reference).then(url => { if (!disposed) setResolvedUrl(url) })
-      .catch(reason => { if (!disposed) setError(reason instanceof Error ? reason.message : '无法读取视频缩略图') })
-    return () => { disposed = true }
+      .catch(async reason => {
+        // Some playable remote videos forbid canvas extraction via CORS.
+        // A paused video can still present its first frame without pixel access.
+        try{
+          const source=await loadVideoThumbnailSource(reference)
+          if(!source)throw reason
+          if(source!==reference.url&&source.startsWith('blob:'))fallbackObjectUrl=source
+          if(disposed){if(fallbackObjectUrl)URL.revokeObjectURL(fallbackObjectUrl);return}
+          setFallbackUrl(source)
+        }catch{if(!disposed)setError(reason instanceof Error?reason.message:'无法读取视频缩略图')}
+      })
+    return () => { disposed = true; if(fallbackObjectUrl)URL.revokeObjectURL(fallbackObjectUrl) }
   }, [reference.mediaId, reference.url, visible])
 
-  return <span ref={previewRef} className="video-reference-preview" title={error || (!resolvedUrl ? '正在读取视频画面…' : name)} aria-label={name ? `${name} 视频缩略图${error ? '，' + error : ''}` : undefined} aria-hidden={name ? undefined : true}>
-    {!resolvedUrl && !error && visible ? <LoaderCircle size={13} className="is-spinning" aria-hidden="true"/> : <Film size={13} aria-hidden="true" />}
+  return <span ref={previewRef} className="video-reference-preview" title={error || (!resolvedUrl&&!fallbackUrl ? '正在读取视频画面…' : name)} aria-label={name ? `${name} 视频缩略图${error ? '，' + error : ''}` : undefined} aria-hidden={name ? undefined : true}>
+    {!resolvedUrl && !fallbackUrl && !error && visible ? <LoaderCircle size={13} className="is-spinning" aria-hidden="true"/> : <Film size={13} aria-hidden="true" />}
     {resolvedUrl && <img className="video-reference-thumbnail" src={resolvedUrl} alt="" draggable={false}/>}
+    {fallbackUrl&&<video className="video-reference-thumbnail" src={fallbackUrl} muted playsInline preload="metadata" onLoadedMetadata={event=>showVideoThumbnailFrame(event.currentTarget)} onError={()=>setError('视频无法读取，请检查源文件或链接')}/>}
   </span>
 }

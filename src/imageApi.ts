@@ -12,7 +12,7 @@ import { HFSY_UPLOAD_IMAGE_TYPES, imageMimeFromBytes, videoMimeFromBytes, type M
 import { isDesktopApp, providerFetch, withProviderDeadline } from './providerTransport'
 import type { ApiAuthMode, ModelCapability } from './store'
 import { classifyProviderPayload, extractProviderImages, extractProviderTaskId, extractProviderTaskStatus, providerTaskPollPaths } from './providerLifecycle'
-import { isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog } from './modelCatalog'
+import { defaultMediaModelEnabled, isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog, type ModelMetadata } from './modelCatalog'
 import { apiProviderForBase } from './apiProviders'
 import { checkJimengAccount, isJimengCliBase, jimengImageRatios, jimengImageResolutions, listJimengModels, parseJimengJson, readJimengMedia, runJimengCli } from './jimengCli'
 
@@ -34,6 +34,7 @@ export type RemoteModel = {
   id: string
   name: string
   capability: ModelCapability
+  metadata?: ModelMetadata
 }
 
 export type GeneratedImage = {
@@ -103,7 +104,7 @@ export type TextGenerationOptions = {
 
 export type ImageOutput = 'png' | 'transparent-png' | 'gif' | 'svg'
 export type ImageQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type ImageResolution = 'auto' | '1K' | '1.5K' | '2K' | '4K'
+export type ImageResolution = 'auto' | '1K' | '1.5K' | '2K' | '3K' | '4K'
 
 export type ImageGenerationOptions = {
   prompt: string
@@ -556,6 +557,33 @@ const HFSY_SEEDREAM_SIZES: Record<string, string> = {
   '9:16': '720x1280', '2:1': '1024x512', '1.85:1': '1024x554', '2.4:1': '1024x427', '21:9': '1344x576',
 }
 
+// HFSY's fixed Seedream 5.5 tiers have their own pixel tables. In particular,
+// the new 2K tier differs from the legacy unsuffixed model's generic 2K sizes.
+// https://www.hfsyapi.cn/docs/api?model=seedream-5.5-{1.5k,2k,3k}
+const HFSY_SEEDREAM_55_TIERS: Record<string, { resolution: ImageResolution; sizes: Record<string, string> }> = {
+  'seedream-5.5-1.5k': { resolution: '1.5K', sizes: {
+    '1:1': '1536x1536', '16:9': '1920x1080', '21:9': '2268x972',
+    '9:16': '1080x1920', '4:3': '1728x1296', '3:4': '1296x1728',
+  } },
+  'seedream-5.5-2k': { resolution: '2K', sizes: {
+    '1:1': '2048x2048', '16:9': '2560x1440', '21:9': '3024x1296',
+    '9:16': '1440x2560', '4:3': '2304x1728', '3:4': '1728x2304',
+  } },
+  'seedream-5.5-3k': { resolution: '3K', sizes: {
+    '1:1': '2880x2880', '16:9': '3840x2160', '21:9': '4368x1872',
+    '9:16': '2160x3840', '4:3': '3264x2448', '3:4': '2448x3264',
+  } },
+}
+
+function hfsySeedream55Tier(model: string) {
+  const id = model.trim().toLowerCase()
+  return Object.hasOwn(HFSY_SEEDREAM_55_TIERS, id) ? HFSY_SEEDREAM_55_TIERS[id] : undefined
+}
+
+export function isHfsySeedream55Model(baseUrl: string, model: string) {
+  return isHfsyBaseUrl(baseUrl) && (model.trim().toLowerCase() === 'seedream-5.5' || Boolean(hfsySeedream55Tier(model)))
+}
+
 export function getHfsyImageCapabilities(baseUrl: string, modelId: string) {
   if (!isHfsyBaseUrl(baseUrl)) return undefined
   const model = modelId.trim().toLowerCase()
@@ -565,17 +593,18 @@ export function getHfsyImageCapabilities(baseUrl: string, modelId: string) {
   const gemini = /^(?:gemini-3-pro-image-preview|gemini-3\.1-flash-image-preview|nano-banana-(?:2(?:\.1)?|pro))$/.test(model)
   const seedream = model === 'seedream-5.0-pro'
   const seedream55 = model === 'seedream-5.5'
+  const seedream55Tier = hfsySeedream55Tier(model)
   const midjourney = /^(?:mj_imagine|mj_blend)$/.test(model)
-  if (!transparent && !standard && !pro && !gemini && !seedream && !seedream55 && !midjourney) return undefined
-  const resolutions: readonly ImageResolution[] = standard || seedream ? ['1K'] : seedream55 ? ['2K'] : midjourney ? []
+  if (!transparent && !standard && !pro && !gemini && !seedream && !seedream55 && !seedream55Tier && !midjourney) return undefined
+  const resolutions: readonly ImageResolution[] = seedream55Tier ? [seedream55Tier.resolution] : standard || seedream ? ['1K'] : seedream55 ? ['2K'] : midjourney ? []
     : pro ? (model.endsWith('-4k') ? ['2K', '4K'] : ['2K']) : ['1K', '2K', '4K']
-  const ratios = seedream ? Object.keys(HFSY_SEEDREAM_SIZES)
+  const ratios = seedream55Tier ? Object.keys(seedream55Tier.sizes) : seedream ? Object.keys(HFSY_SEEDREAM_SIZES)
     : seedream55 ? ['1:1', '3:2', '2:3', '9:16', '16:9', '4:3', '3:4', '4:5', '5:4', '21:9', '9:21'] : transparent
     ? ['1:1', '5:4', '9:16', '16:9', '4:3', '3:1', '3:2', '3:4']
     : Object.keys(HFSY_IMAGE_SIZES).filter((ratio) => ratio !== '3:1')
   const outputs: ImageOutput[] = transparent || seedream55 ? ['png', 'transparent-png'] : ['png']
   if (/^gpt-image-2\.6(?:-|$)/.test(model)) outputs.push('gif')
-  const images = transparent ? 16 : standard || seedream55 ? 6 : seedream ? 10
+  const images = transparent ? 16 : standard || seedream55 || seedream55Tier ? 6 : seedream ? 10
     : /^(?:nano-banana-pro|gemini-3-pro-image-preview|mj_)/.test(model) ? 7 : 4
   return { ratios, resolutions, outputs, images, qualities: [] as readonly ImageQuality[], customRatio: midjourney }
 }
@@ -1622,7 +1651,7 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
     if (listed) return [listed]
     if (getHfsyImageCapabilities(settings.baseUrl, model.id)) return [{ ...model, capability: 'image' }]
     if (hfsyVideoLimits(model.id) || isHfsyNativeSeedance(model.id)) return [{ ...model, capability: 'video' }]
-    return model.capability === 'text' ? [model] : []
+    return [model]
   })
   if (!models.length) throw new Error('HFSY 未返回当前 API Key 可用的已识别模型')
   return models
@@ -2277,10 +2306,18 @@ function requireHfsyPublicMediaUrl(source: string, kind: 'image' | 'video' | 'au
 }
 
 export async function publishHfsyReferenceImage(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, kind: 'image' | 'video' = 'video') {
-  const endpoint = new URL(import.meta.env?.VITE_HFSY_REFERENCE_UPLOAD_URL || 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
   const failure = (detail: string) => new GenerationRequestError('platform', 'HFSY 参考图上传失败', `${detail}。${kind === 'video' ? '视频' : '图像'}生成尚未提交。`)
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw failure('参考图服务需要 HTTPS 地址')
+  try { return (await uploadHfsyImageWithFallback(settings, source, signal)).url }
+  catch (error) {
+    if (signal?.aborted) throw error
+    throw failure(error instanceof GenerationRequestError ? error.detail : error instanceof Error ? error.message : '参考图上传暂时不可用')
+  }
+}
+
+async function prepareHfsyUploadImage(source: Blob | string, failure: (detail: string) => Error, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const original = typeof source === 'string' ? await readImageSourceBlob(source, signal, 'HFSY 参考图') : source
+  if (!original.size || original.size > 20 * 1024 * 1024) throw failure('请选择不超过 20 MB 的参考图')
   const format = await imageMimeFromBytes(original)
   let image: Blob
   if (format && HFSY_UPLOAD_IMAGE_TYPES.includes(format)) {
@@ -2306,8 +2343,68 @@ export async function publishHfsyReferenceImage(settings: Pick<ApiRequestSetting
       throw failure('无法将这张参考图转换为 HFSY 接收的图片格式，请重新添加图片')
     }
   }
-  if (image.size > 20 * 1024 * 1024) throw failure('本地参考图上传服务单张最多 20 MB，可换用可公开访问的图片链接')
-  return publishHfsyReferenceAsset(settings, image, endpoint, failure, signal)
+  if (image.size > 20 * 1024 * 1024) throw failure('参考图超过本应用的 20 MB 上传限制，可换用可公开访问的图片链接')
+  return image
+}
+
+export type HfsyHostedImage = { url: string; name: string; filename: string; size?: number; hosting?: 'official' | 'temporary'; expiresAt?: string }
+
+/** Official hosting first; keep the established temporary service as the backup. */
+export async function uploadHfsyImageWithFallback(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, fileName?: string, onFallback?: () => void): Promise<HfsyHostedImage> {
+  const failure = (detail: string) => new GenerationRequestError('platform', 'HFSY 图床上传失败', detail.replaceAll(settings.apiKey.trim() || '\u0000', '[已隐藏凭据]'))
+  signal?.throwIfAborted()
+  if (!isHfsyBaseUrl(settings.baseUrl) || !settings.apiKey.trim()) throw failure('请配置有效的 HFSY API 连接')
+  const image = await prepareHfsyUploadImage(source, failure, signal)
+  try { return { ...await uploadHfsyImage(settings, image, signal, fileName), hosting: 'official' } }
+  catch (error) {
+    if (signal?.aborted || error instanceof GenerationRequestError && (error.status === 401 || error.status === 403)) throw error
+    onFallback?.()
+    const endpoint = new URL(import.meta.env?.VITE_HFSY_REFERENCE_UPLOAD_URL || 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw failure('临时参考图服务需要 HTTPS 地址')
+    try {
+      const url = await publishHfsyReferenceAsset(settings, image, endpoint, failure, signal)
+      return { url, name: fileName || 'reference', filename: fileName || 'reference', size: image.size, hosting: 'temporary', expiresAt: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString() }
+    } catch (backupError) {
+      if (signal?.aborted) throw backupError
+      const detail = (value: unknown) => value instanceof GenerationRequestError ? value.detail : value instanceof Error ? value.message : '上传服务暂时不可用'
+      throw failure(`官方图床：${detail(error)}；临时备用：${detail(backupError)}`)
+    }
+  }
+}
+
+/** Official JSON image hosting; never retry or fall back to another host implicitly. */
+export async function uploadHfsyImage(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, fileName?: string): Promise<HfsyHostedImage> {
+  const failure = (detail: string, status?: number) => new GenerationRequestError('platform', 'HFSY 图床上传失败', detail.replaceAll(settings.apiKey.trim() || '\u0000', '[已隐藏凭据]'), { status })
+  signal?.throwIfAborted()
+  if (!isHfsyBaseUrl(settings.baseUrl) || !settings.apiKey.trim()) throw failure('请配置有效的 HFSY API 连接')
+  const image = await prepareHfsyUploadImage(source, failure, signal)
+  const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[image.type] || 'png'
+  const originalName = fileName || (typeof File !== 'undefined' && source instanceof File ? source.name : '') || 'reference'
+  const filename = `${originalName.split(/[\\/]/).at(-1)!.replace(/\.[^.]*$/, '').replace(/[\u0000-\u001f<>:"|?*]/g, '-').slice(0, 100) || 'reference'}.${extension}`
+  const base64 = (await blobToDataUrl(image)).split(',')[1]
+  const official = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: settings.apiKey.trim() }
+  try {
+    return await withProviderDeadline(async uploadSignal => {
+      const response = await providerFetch(endpoint(official.baseUrl, 'files/image-upload'), {
+        method: 'POST', signal: uploadSignal, redirect: 'error', ...{ maxRedirections: 0 },
+        headers: compatibleApiHeaders(official, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ base64, mime_type: image.type, filename }),
+      })
+      const result = await response.json().catch(() => null) as { success?: boolean; message?: string; error?: { message?: string }; data?: { url?: string; name?: string; filename?: string; size?: number } } | null
+      const url = typeof result?.data?.url === 'string' ? publicImageSourceUrl(result.data.url) : undefined
+      if (!response.ok || result?.success !== true || !url || !url.startsWith('https:')) {
+        throw failure(result?.message || result?.error?.message || `官方图床未返回有效图片链接（HTTP ${response.status}）`, response.status)
+      }
+      const expires = Number(new URL(url).searchParams.get('Expires'))
+      const expiryMs = expires > 0 ? expires * 1000 : NaN
+      if (Number.isFinite(expiryMs) && expiryMs <= Date.now()) throw failure('官方图床返回的图片链接已过期')
+      return { url, name: result.data?.name || filename, filename: result.data?.filename || filename, size: typeof result.data?.size === 'number' ? result.data.size : image.size,
+        ...(Number.isFinite(expiryMs) && expiryMs < 8.64e15 ? { expiresAt:new Date(expiryMs).toISOString() } : {}) }
+    }, signal, 60_000)
+  } catch (error) {
+    if (signal?.aborted || error instanceof GenerationRequestError) throw error
+    throw failure(error instanceof DOMException && error.name === 'TimeoutError' ? '官方图床上传超时，请稍后重试' : '无法连接 HFSY 官方图床，请稍后重试')
+  }
 }
 
 const HFSY_LOCAL_VIDEO_LIMIT_MB = 24
@@ -2324,10 +2421,11 @@ export async function publishHfsyVideoReferenceVideo(settings: Pick<ApiRequestSe
 }
 
 async function publishHfsyReferenceAsset(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, blob: Blob, endpoint: URL, failure: (detail: string) => Error, signal?: AbortSignal) {
+  return withProviderDeadline(async uploadSignal => {
   let response: Response
   try {
     response = await providerFetch(endpoint, {
-      method: 'POST', signal, body: blob, redirect: 'error', ...{ maxRedirections: 0 },
+      method: 'POST', signal: uploadSignal, body: blob, redirect: 'error', ...{ maxRedirections: 0 },
       headers: {
         Authorization: `Bearer ${settings.apiKey.trim()}`,
         'Content-Type': blob.type,
@@ -2345,6 +2443,7 @@ async function publishHfsyReferenceAsset(settings: Pick<ApiRequestSettings, 'bas
     if (published.origin === endpoint.origin && published.pathname === endpoint.pathname) return url
   }
   throw failure(result?.error?.message || 'DisyLab 的参考图上传服务尚未启用或暂时不可用')
+  }, signal, 60_000)
 }
 
 function hfsyFailureDetail(payload: unknown) {
@@ -2376,6 +2475,15 @@ export const isHfsyNativeSeedance = (model: string) => /^doubao-seedance-2\.(?:0
 /** Prefer per-model limits over grouped examples in the HFSY docs. */
 export function hfsyVideoLimits(model: string): HfsyVideoLimits | undefined {
   model = model.trim().toLowerCase()
+  if (/^sd-2\.5-flash-(?:480|720)(?:-fixed)?$/.test(model)) return {
+    minSeconds: 4, maxSeconds: 30, images: 10, videos: 5, audios: 5, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
+  }
+  if (model === 'sd-2.5-4k') return {
+    minSeconds: 4, maxSeconds: 30, images: 30, videos: 0, audios: 10, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
+  }
+  if (/^sd-2-vip-(?:1080|4k)$/.test(model)) return {
+    ...HFSY_LEGACY_SEEDANCE, minSeconds: 4, videos: 0, maxAssets: 12,
+  }
   if (/^sd-2\.5(?:-(?:480|720|1080))?(?:-v2)?$/.test(model)) return {
     minSeconds: 4, maxSeconds: 30, images: 30, videos: 10, audios: 10,
     prompt: model.endsWith('-v2') || model === 'sd-2.5' ? 15_000 : 10_000, ratios: [...HFSY_SEEDANCE_RATIOS, 'auto'],
@@ -2430,7 +2538,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
   const hfsyAgnes = hfsy && model === 'video-2.5'
   const hfsyWanTehui = hfsyWan && model === 'wan-3.0-480-tehui'
   const hfsyVideoTimes: readonly [number, number] | undefined = legacyHfsy || hfsyAgnes || hfsyWanTehui ? [3, 10]
-    : hfsy25 ? [2, 30] : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
+    : hfsy25 ? (/flash/.test(model) ? [3, 10] : [2, 30]) : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
   const h3 = /^minimax-h3(?:-(?:highspeed|lite|max))?$/.test(model)
   const nativeH3 = provider === 'minimax' && h3
   const jimeng = isJimengCliBase(baseUrl)
@@ -2438,6 +2546,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
   let images = limits?.images ?? grsai?.images
   let videos = limits?.videos
   let frames = grsai?.supportsFrames ?? true
+  if (hfsy && model === 'minimax-h3') frames = false
   if (grsai) videos = 0
   if (apiMart === 'seedance25' || apiMart === 'zoe') { images = 30; videos = 10 }
   if (apiMart === 'seedance25-flash') { images = 10; videos = 5 }
@@ -2476,7 +2585,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
       maxImageBytes: jimeng ? 30_000_000 : hfsyWan ? 25 * 1024 ** 2
         : hfsy && (legacyHfsy || hfsy25 || hfsyAgnes || hfsySeedance || model === 'kling-o3') ? 30 * 1024 ** 2 : undefined,
       maxVideoSeconds: apiMart === 'kling-v4-flash' ? 20 : apiMart === 'kling-v4' || apiMart === 'seedance25' ? 30
-        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance ? 15 : hfsy25 || (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
+        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance || hfsy25 && /flash/.test(model) ? 15 : hfsy25 || (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
     },
     exclusiveVideo: grokVideo,
     media: (entry: ReferenceMedia): MediaLimits => {
@@ -2531,7 +2640,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
 
 export function imageReferenceRules(baseUrl: string, model: string) {
   const capabilities = getImageModelCapabilities(baseUrl, model)
-  const seedream55 = isHfsyBaseUrl(baseUrl) && model.toLowerCase() === 'seedream-5.5'
+  const seedream55 = isHfsyBaseUrl(baseUrl) && model.trim().toLowerCase() === 'seedream-5.5'
   const provider = apiProviderForBase(baseUrl)?.id
   const arkSeedream = provider === 'ark' && /seedream/i.test(model)
   const geminiImage = provider === 'gemini' && GEMINI_INTERACTION_IMAGE.test(model)
@@ -2541,7 +2650,7 @@ export function imageReferenceRules(baseUrl: string, model: string) {
     count: grokImage2 ? 5 : capabilities && 'images' in capabilities ? capabilities.images : 16,
     totals: { maxImageBytes: isJimengCliBase(baseUrl) ? 30_000_000 : seedream55 ? 25 * 1024 ** 2 : undefined },
     media: (entry: ReferenceMedia): MediaLimits => {
-      if (seedream55) return { upload: !entry.publicUrl }
+      if (isHfsySeedream55Model(baseUrl, model)) return { upload: !entry.publicUrl }
       if (geminiImage) return { types: GEMINI_IMAGE_TYPES }
       if (gptImage) return { types: ['image/jpeg', 'image/png', 'image/webp'], maxMB: 50 }
       if (arkSeedream) return {
@@ -2593,7 +2702,7 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
     if (limits.maxAssets && images.length + videos.length + audios.length > limits.maxAssets) invalid(`${settings.model} 最多支持 ${limits.maxAssets} 个参考素材`)
     if (audios.length && limits.audioRequiresImage && !images.length) invalid('使用音频参考时至少需要一张参考图')
     if (Array.from(options.prompt).length > limits.prompt) invalid(`${settings.model} 提示词不得超过 ${limits.prompt} 字符`)
-    if (limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) invalid(`${settings.model} 不支持 ${ratio} 比例`)
+    if (!followsFirstFrame && limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) invalid(`${settings.model} 不支持 ${ratio} 比例`)
   }
   if (options.mode === 'text2video' && (images.length || videos.length)) invalid('文生视频不能携带图片或视频，请切换参考模式')
   if (options.mode === 'image2video' && images.length !== 1) invalid('图生视频需要一张首帧图片')
@@ -2606,6 +2715,8 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
     if (/^asset:\/\/[A-Za-z0-9_-]+$/.test(audio)) return audio
     return invalid('豆包 Seedance 的参考音频须为已审核的 asset:// 素材')
   })
+  const explicitFrameFields = followsFirstFrame && /^sd-2\.5-(?:flash-(?:480|720)(?:-fixed)?|4k)$/.test(model)
+  if (explicitFrameFields && !publicImages.length) invalid('请添加视频首帧图片')
   const body = nativeSeedance ? {
     model: settings.model,
     duration: options.seconds,
@@ -2622,6 +2733,10 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
       ...publicVideos.map((url) => ({ type: 'video_url', video_url: { url }, role: 'reference_video' })),
       ...publicAudios.map((url) => ({ type: 'audio_url', audio_url: { url }, role: 'reference_audio' })),
     ],
+  } : explicitFrameFields ? {
+    model: settings.model, prompt: options.prompt, duration: options.seconds,
+    start_image_url: publicImages[0],
+    ...(options.mode === 'first_last_frame' ? { end_image_url:publicImages[1] } : {}),
   } : {
     model: settings.model,
     prompt: options.prompt,
@@ -2897,7 +3012,7 @@ export function videoEditingCapabilities(baseUrl: string, model: string) {
   const name = model.toLowerCase()
   if (provider === 'xai' && name === 'grok-imagine-video') return { supported: true, maxImages: 0, inheritsSource: true, transport: 'native' as const, detail: '添加 1 段 MP4 原视频（最长 8.7 秒），描述想修改的内容。比例和时长跟随原视频，清晰度最高 720p；不接收辅助图片。' }
   const hfsy = isHfsyBaseUrl(baseUrl)
-  const seedance = (hfsy && (isHfsyNativeSeedance(name) || /^sd-2(?:[.\-_]|$)/.test(name)))
+  const seedance = (hfsy && hfsyVideoLimits(name)?.videos !== 0 && (isHfsyNativeSeedance(name) || /^sd-2(?:[.\-_]|$)/.test(name)))
     || (provider === 'ark' || /^https?:\/\/(?:api\.)?apiyi\.com(?::\d+)?(?:\/|$)/i.test(normalizedApiBaseUrl(baseUrl))) && /seedance[-_. ]*2(?:[.\-_]|$)/.test(name)
   const wan = hfsy && /^wan-3\.0(?:-|$)/.test(name)
   if (seedance || wan) return { supported: true, maxImages: videoReferenceRules(baseUrl, model).images ?? 9, inheritsSource: false, transport: 'reference' as const,
@@ -3232,18 +3347,11 @@ export async function validateApiCredentials(settings: Pick<ApiRequestSettings, 
 // them to the user's key. This never invents catalog entries or bypasses the
 // provider's model/group permissions.
 const DEFAULT_TEXT_PATTERN = /claude|deepseek|gpt/i
-const DEFAULT_IMAGE_PATTERN = /nano(?:-banana)?|seedream|gpt-image/i
-// Video families that should be enabled immediately after a successful model
-// catalog refresh. The match is deliberately based on the provider's returned
-// id/name, so it never creates a model the current key cannot access.
-const DEFAULT_VIDEO_PATTERN = /seedance|veo|gemini-omni|wan(?:2\.\d)?|happyhorse/i
 
 export function isModelAutoEnabled(model: { id: string; name: string; capability: ModelCapability }): boolean {
   const haystack = `${model.id} ${model.name}`
   if (model.capability === 'text') return DEFAULT_TEXT_PATTERN.test(haystack)
-  if (model.capability === 'image') return DEFAULT_IMAGE_PATTERN.test(haystack)
-  if (model.capability === 'video') return DEFAULT_VIDEO_PATTERN.test(haystack)
-  return false
+  return defaultMediaModelEnabled(model)
 }
 
 export function pickPreferredModelId(
@@ -3725,7 +3833,8 @@ export async function generateRemoteImages(
   if (!isOpenAiGptImage && !/gpt-image/i.test(settings.model)) body.response_format = 'url'
   const referenceImages = options.referenceImages?.filter(Boolean) ?? []
   const hfsy = getHfsyImageCapabilities(settings.baseUrl, settings.model)
-  const hfsySeedream55 = Boolean(hfsy && settings.model.trim().toLowerCase() === 'seedream-5.5')
+  const seedream55Tier = hfsy ? hfsySeedream55Tier(settings.model) : undefined
+  const hfsySeedream55 = isHfsySeedream55Model(settings.baseUrl, settings.model)
   let publicHfsyReferences = hfsy ? referenceImages.map(publicImageSourceUrl) : []
   const useHfsyNativeImage = Boolean(hfsy && (hfsySeedream55 || publicHfsyReferences.every(Boolean)))
   if (hfsy) {
@@ -3759,7 +3868,7 @@ export async function generateRemoteImages(
   const useGrsaiUnifiedImage = grsaiPath === 'api/generate'
   const grsaiOptions = isGrsai ? resolveImageModelOptions(settings.baseUrl, settings.model, options) : options
   const hfsyOptions = hfsy ? resolveImageModelOptions(settings.baseUrl, settings.model, options) : undefined
-  const hfsySize = hfsyOptions?.resolution && (settings.model.toLowerCase() === 'seedream-5.0-pro'
+  const hfsySize = seedream55Tier ? seedream55Tier.sizes[hfsyOptions?.aspectRatio ?? '1:1'] : hfsyOptions?.resolution && (settings.model.toLowerCase() === 'seedream-5.0-pro'
     ? HFSY_SEEDREAM_SIZES[hfsyOptions.aspectRatio ?? '1:1']
     : HFSY_IMAGE_SIZES[hfsyOptions.aspectRatio ?? '1:1']?.[hfsyOptions.resolution === '4K' ? 2 : hfsyOptions.resolution === '2K' ? 1 : 0])
   const hfsyImageBody = {
@@ -4071,6 +4180,23 @@ export async function generateRemoteImages(
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     return failWithAdminLog(error)
   }
+}
+
+/** Read a previously accepted image task. This function never submits a generation. */
+export async function recoverGeneratedImageTask(settings: ApiRequestSettings, taskId: string, signal?: AbortSignal, onProgress?: ImageTaskProgressCallback): Promise<GeneratedImage[]> {
+  if (!/^[\w.:-]{1,256}$/.test(taskId)) throw new Error('原图像任务编号无效')
+  signal?.throwIfAborted()
+  if (isJimengCliBase(settings.baseUrl)) throw new Error('请先在即梦任务历史中下载原图片，再导入节点；不会重新提交生成')
+  const initial = { task_id: taskId }
+  const payload = isGrsaiBaseUrl(settings.baseUrl)
+    ? await resolveGrsaiMediaResult(settings, initial, signal, '图片', onProgress)
+    : isVisionaryBaseUrl(settings.baseUrl)
+      ? await resolveVisionaryImageResult(settings, initial, signal, onProgress)
+      : await resolveGenericProviderImageResult(settings, initial, signal, onProgress, isHfsyBaseUrl(settings.baseUrl))
+  const images = (isVisionaryBaseUrl(settings.baseUrl) ? extractVisionaryGeneratedImages(payload) : extractGeneratedImages(payload))
+    .map(image => ({ ...image, url: browserReadableImageResult(image.url, settings) }))
+  if (!images.length) throw new GenerationRequestError('platform', '原任务暂未返回图片', '请检查服务商任务历史；不会自动重新生成。', { requestId: taskId })
+  return images
 }
 
 export async function generateRemoteText(

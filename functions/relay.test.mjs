@@ -130,6 +130,21 @@ test('Cloudflare HFSY relay only exposes documented root endpoints', async () =>
   assert.equal(response.status, 400)
 })
 
+test('HFSY relay forwards the official image hosting JSON to the trusted upload endpoint', async (t) => {
+  const payload = JSON.stringify({ base64: 'iVBORw0KGgo=', mime_type: 'image/png', filename: 'test.png' })
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), 'https://www.hfsyapi.cn/v1/files/image-upload')
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-key')
+    assert.equal(await new Response(init.body).text(), payload)
+    return Response.json({ success: true, data: { url: 'https://cdn.example.test/test.png' } })
+  })
+  const response = await hfsyRelay({ request: new Request('https://app.test/hfsy/v1/files/image-upload', {
+    method: 'POST', headers: { 'x-disylab-hfsy-base': 'https://www.hfsyapi.cn/v1', authorization: 'Bearer test-key', 'content-type': 'application/json' }, body: payload,
+  }) })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).data.url, 'https://cdn.example.test/test.png')
+})
+
 test('media relay streams the documented xAI video host without forwarding provider credentials', async (t) => {
   const source = 'https://vidgen.x.ai/xai-vidgen-bucket/video.mp4'
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {

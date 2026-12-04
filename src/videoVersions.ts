@@ -1,6 +1,8 @@
+import type { CreationRequest } from './creationHistory'
 export type VideoResultBinding = { connectionId: string; modelId: string }
 
 export type VideoVariant = {
+  request?: CreationRequest
   id: string
   mediaId?: string
   fileName: string
@@ -29,6 +31,7 @@ type VideoVersions = {
   videoResultBinding?: VideoResultBinding
   videoVariants?: VideoVariant[]
   activeVideoVariantId?: string
+  creationRequest?: CreationRequest
 }
 
 export function selectedVideoVariant(data: VideoVersions) {
@@ -46,6 +49,7 @@ export function videoVariantSelection(variant: VideoVariant) {
     videoTaskId: variant.taskId,
     videoResultBinding: variant.binding,
     activeVideoVariantId: variant.id,
+    creationRequest: variant.request,
   }
 }
 

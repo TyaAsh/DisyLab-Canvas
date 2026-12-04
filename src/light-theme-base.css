@@ -1,0 +1,118 @@
+/* Light appearance. Keep the established brand hues and component geometry. */
+html[data-color-appearance="light"] {
+  color-scheme: light;
+  color: #202831;
+  background: #eef1f5;
+  --canvas: #eef1f5;
+  --surface: rgba(255,255,255,.86);
+  --surface-strong: #fafbfd;
+  --surface-soft: #f1f4f7;
+  --dialog-surface: #fafbfd;
+  --ink: #202831;
+  --muted: #495460;
+  --material-muted: var(--muted);
+  --line: rgba(54,70,88,.14);
+  --canvas-dot: rgba(56,77,99,.19);
+  --accent: #2568ac;
+  --accent-strong: #1c5795;
+  --accent-soft: rgba(67,130,204,.09);
+  --accent-border: rgba(47,105,171,.29);
+  --danger: #b93f37;
+  --danger-soft: rgba(185,63,55,.08);
+  --success: #277449;
+  --edge: rgba(89,109,132,.48);
+  --edge-start: #8799ac;
+  --edge-middle: #647b94;
+  --edge-end: #8195ab;
+  --edge-flow: #456a91;
+  --minimap-mask: rgba(238,241,245,.68);
+  --minimap-node: #92a4b7;
+  --minimap-bg: #f6f8fb;
+  --shadow: 0 24px 72px rgba(34,49,68,.11);
+  --chrome-shadow: 0 12px 36px rgba(34,49,68,.08), inset 0 1px rgba(255,255,255,.8);
+  --node-hover-shadow: 0 18px 52px rgba(34,49,68,.13);
+  --context-bg: rgba(250,251,253,.94);
+  --context-text: #202831;
+  --context-muted: #586575;
+  --context-hover: rgba(52,77,105,.055);
+  --context-line: rgba(54,70,88,.12);
+  --material-floating-opacity: 88%;
+  --material-dialog-opacity: 94%;
+  --material-menu-opacity: 94%;
+  --material-edge: rgba(80,101,126,.17);
+  --material-shadow: 0 18px 52px rgba(34,49,68,.09),0 2px 6px rgba(34,49,68,.045),inset 0 1px rgba(255,255,255,.8),inset 0 -1px rgba(72,93,118,.07);
+}
+html[data-color-appearance="light"][data-material-appearance="clear"] { --material-floating-opacity:72%; --material-dialog-opacity:74%; --material-menu-opacity:86%; --material-muted:#303c49; }
+html[data-color-appearance="light"][data-material-appearance="solid"] { --material-floating-opacity:100%; --material-dialog-opacity:100%; --material-menu-opacity:100%; }
+html[data-color-appearance="light"] :is(input,textarea,select) { color-scheme: light; }
+html[data-color-appearance="light"] :is(.disy-shell,.canvas-area,.react-flow,.react-flow__background) { background-color:var(--canvas); --xy-background-color:var(--canvas); --xy-background-color-default:var(--canvas); }
+html[data-color-appearance="light"] .canvas-group-node:not(.is-collapsed) { background:color-mix(in srgb,var(--group-surface,rgba(72,76,73,.2)) 28%,rgba(255,255,255,.64)); border-color:rgba(70,91,115,.21); }
+html[data-color-appearance="light"] :is(.node-heading,.canvas-group-node > span,.node-inline-upload) { color:var(--muted); }
+html[data-color-appearance="light"] :is(input,textarea)::placeholder { color: #647181; opacity: 1; }
+html[data-color-appearance="light"] .disy-node { background:#f8fafc; border-color:var(--line); box-shadow:0 9px 28px rgba(34,49,68,.08); }
+html[data-color-appearance="light"] .disy-node:hover { border-color:rgba(60,93,130,.29); }
+html[data-color-appearance="light"] .disy-node.is-selected { border-color:var(--accent-border); box-shadow:0 10px 32px rgba(34,49,68,.1),0 0 0 1px var(--accent-soft); }
+html[data-color-appearance="light"] .react-flow__edge.selected .react-flow__edge-path { filter:drop-shadow(0 0 3px rgba(82,121,162,.22)); }
+html[data-color-appearance="light"] .welcome-model-badge { color:#315f8d; }
+html[data-color-appearance="light"] .welcome-model-badge:is(.is-image,.is-video) { color:#8a651f; background:rgba(159,115,35,.12); }
+html[data-color-appearance="light"] .agent-model-brand { color:color-mix(in srgb,var(--model-brand-color) 48%,#152235) !important; }
+html[data-color-appearance="light"] :is(.provider-credits-heading button,.provider-credits-value strong,.provider-credits-value span) { color:var(--success); }
+html[data-color-appearance="light"] :is(.is-failed,.output-error-block,.generation-error-detail,.storage-health-error) { color:var(--danger); }
+html[data-color-appearance="light"] :is(.api-connected,.api-status.is-online,.agent-task-status.is-completed) { color:var(--success); }
+
+html[data-color-appearance="light"] .toolbox-glass-card { border-color:var(--line); background:var(--surface); }
+html[data-color-appearance="light"] .toolbox-panel :is(select,input[type="number"]) { border-color:var(--line); background:var(--surface-strong); color:var(--ink); }
+html[data-color-appearance="light"] .toolbox-file-icon { color:var(--accent); border-color:var(--accent-border); background:var(--accent-soft); }
+html[data-color-appearance="light"] .toolbox-run-button { color:var(--ink); border-color:var(--accent-border); background:var(--accent-soft); box-shadow:var(--chrome-shadow); }
+html[data-color-appearance="light"] .toolbox-run-button:disabled { color:var(--muted); background:var(--control-muted); border-color:var(--line); box-shadow:none; }
+html[data-color-appearance="light"] .toolbox-panel button:hover { color:var(--ink); }
+
+/* Preview portals live under body, so theme their chrome independently of the
+ * canvas shell. Video pixels and letterboxing retain their original rendering. */
+html[data-color-appearance="light"] :is(.video-preview-backdrop,.image-preview-backdrop) {
+  color:var(--ink);
+  background:color-mix(in srgb,var(--canvas) var(--material-dialog-opacity),transparent);
+  -webkit-backdrop-filter:blur(var(--material-panel-blur)) saturate(112%);
+  backdrop-filter:blur(var(--material-panel-blur)) saturate(112%);
+}
+html[data-color-appearance="light"] .video-preview-shell {
+  color:var(--ink); border-color:var(--line);
+  background:color-mix(in srgb,var(--dialog-surface) var(--material-dialog-opacity),transparent);
+  box-shadow:0 24px 80px rgba(30,45,60,.16),inset 0 1px rgba(255,255,255,.7);
+}
+html[data-color-appearance="light"] .video-preview-header {
+  color:var(--ink); border-bottom-color:var(--line); background:var(--surface-strong);
+}
+html[data-color-appearance="light"] .video-preview-info {
+  color:var(--ink); background:var(--surface-soft); border-color:var(--line);
+}
+html[data-color-appearance="light"] .video-preview-info :is(p,dl) { background:var(--surface-strong); }
+html[data-color-appearance="light"] .video-preview-info :is(h3,dd) { color:var(--ink); }
+html[data-color-appearance="light"] .video-preview-info :is(p,dt) { color:var(--muted); }
+html[data-color-appearance="light"] .video-preview-controls {
+  color:var(--ink); border-color:var(--line);
+  background:color-mix(in srgb,var(--surface-strong) var(--material-menu-opacity),transparent);
+  box-shadow:0 8px 28px rgba(30,45,60,.16),inset 0 1px rgba(255,255,255,.75);
+  -webkit-backdrop-filter:blur(var(--material-blur)); backdrop-filter:blur(var(--material-blur));
+}
+html[data-color-appearance="light"] .video-preview-stage::before {
+  color:var(--ink); border-color:var(--line);
+  background:color-mix(in srgb,var(--surface-strong) var(--material-menu-opacity),transparent);
+  box-shadow:0 8px 28px rgba(30,45,60,.18);
+}
+html[data-color-appearance="light"] :is(.video-preview-header,.video-preview-controls) button { color:inherit; }
+html[data-color-appearance="light"] :is(.video-preview-header,.video-preview-controls) button:hover { color:var(--ink); background:var(--control-muted); }
+html[data-color-appearance="light"] .image-preview-toolbar {
+  color:var(--ink); background:color-mix(in srgb,var(--surface-strong) var(--material-floating-opacity),transparent);
+}
+html[data-color-appearance="light"] .image-preview-toolbar > span { color:var(--muted); }
+html[data-color-appearance="light"] :is(.image-preview-toolbar button,.image-preview-arrow) { color:var(--ink); background:var(--control-muted); }
+html[data-color-appearance="light"] :is(.image-preview-toolbar button,.image-preview-arrow):hover { color:var(--ink); background:var(--accent-soft); }
+html[data-color-appearance="light"] .image-preview-toolbar-divider { background:var(--line); }
+html[data-color-appearance="light"] :is(.image-preview-figure figcaption,.image-preview-hint) { color:var(--muted); }
+html[data-color-appearance="light"] .image-preview-content { box-shadow:0 16px 55px rgba(30,45,60,.16); }
+html[data-color-appearance="light"] .image-preview-filmstrip button { background:var(--control-muted); }
+html[data-color-appearance="light"] .image-preview-filmstrip button.is-active { border-color:var(--accent); }
+html[data-color-appearance="light"] :is(.asset-image-frame > img.image-alpha-surface,.image-placeholder.has-reference > img.image-alpha-surface,.image-preview-content.image-alpha-surface) {
+  background:repeating-conic-gradient(#f8fafc 0% 25%,#e5e9ee 0% 50%) 0 0 / 16px 16px;
+}
