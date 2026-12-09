@@ -3,7 +3,7 @@ import { defaultMediaModelEnabled, isRemovedModel } from './modelCatalog'
 export { isRemovedProvider as isRetiredProvider } from './modelCatalog'
 import type { ApiModelConfig } from './store'
 
-export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v1'
+export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v4'
 export function nextCatalogCheck(now = Date.now(), random = Math.random()) {
   return now + (48 + Math.max(0, Math.min(1, random)) * 24) * 60 * 60 * 1000
 }
@@ -18,6 +18,6 @@ export function mergeProviderCatalog(previous: ApiModelConfig[], incoming: Omit<
   const old = new Map(previous.map(model => [model.id, model]))
   return recommendCatalogModels(incoming.map(model => {
     const saved = old.get(model.id)
-    return { ...model, metadata:model.metadata ?? saved?.metadata, manuallyEnabled: saved?.manuallyEnabled, enabled: saved?.enabled ?? autoEnable(model) }
+    return { ...model, metadata:model.metadata ?? saved?.metadata,...(saved?.audioProtocol?{audioProtocol:saved.audioProtocol}:{}), manuallyEnabled: saved?.manuallyEnabled, enabled: saved?.enabled ?? autoEnable(model) }
   }))
 }

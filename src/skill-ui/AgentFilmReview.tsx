@@ -21,6 +21,7 @@ export function AgentFilmReview({ stage, onAnswer }: { stage: FilmReview; onAnsw
   const assetSelection = stage.chooseAsset && (stage.title !== '检查视频镜头' || editing)
   return <section className="agent-plan-card agent-film-card" aria-label={stage.title}>
     <strong>{stage.title}</strong>
+    {stage.confirmLabel && <p className="agent-film-confirmation-summary">{stage.summary}</p>}
     <p>{stage.assets?.length ? (assetSelection ? '选一个你想用的版本，或者告诉我怎么改。' : '看看这一批画面是否符合你的想法。') : '看看这一步的安排，满意就继续。'}</p>
     {!stage.assets?.length && <details><summary>查看这一步</summary><p>{stage.summary}</p></details>}
     {!!stage.assets?.length && <div className="agent-film-assets">
@@ -39,7 +40,7 @@ export function AgentFilmReview({ stage, onAnswer }: { stage: FilmReview; onAnsw
       <button type="button" className="agent-plan-cancel" onClick={() => setEditing(!editing)}>{editing ? '取消修改' : '我想改一下'}</button>
       {editing
         ? <button type="button" className="agent-plan-confirm" disabled={!notes.trim()} onClick={() => onAnswer({ action: 'revise', selected, notes: notes.trim() })}>{stage.paidRevision ? '重新生成' : '更新这一步'}</button>
-        : <button type="button" className="agent-plan-confirm" onClick={() => onAnswer({ action: 'continue', selected, notes: '' })}>确认，继续</button>}
+        : <button type="button" className="agent-plan-confirm" onClick={() => onAnswer({ action: 'continue', selected, notes: '' })}>{stage.confirmLabel || '确认，继续'}</button>}
     </div>
   </section>
 }

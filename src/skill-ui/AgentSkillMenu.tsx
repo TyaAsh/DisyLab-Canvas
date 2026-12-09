@@ -1,10 +1,11 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
-import { ChevronDown, FilePlus2, FileUp, Play, Plus, Search, Star, Trash2, Wrench } from 'lucide-react'
+import { ChevronDown, FilePlus2, FileUp, CircleHelp, Plus, Search, Star, Trash2, Wrench } from 'lucide-react'
 import { listSkills, officialSkills } from '../skills/registry'
 import { deleteUserSkillManifest, subscribeToSkillDeletion } from '../skills/storage'
 import { skillKey, type SkillManifest } from '../skills/types'
 import { getFilmSkillShowcase } from '../skills/manifests/official/film'
+import { isVideoRecreationSkill } from '../skills/manifests/official/videoRecreation'
 import { toggleSkillFavorite, useSkillFavorites } from './useSkillFavorites'
 
 const TABS = [
@@ -114,7 +115,7 @@ export function AgentSkillMenu({ id, menuRef, activeSkill, onAttach, onCreate, o
               <span className="agent-skill-list-icon"><Wrench size={14} /></span>
               <span className="agent-skill-list-copy"><span><b>{skill.name}</b></span><small>{skill.description}</small></span>
             </button>
-            {getFilmSkillShowcase(skill) && <button type="button" className="agent-skill-preview" aria-label={`查看详情 ${skill.name}`} title="查看 Skill 详情" onClick={() => onOpenFactory('browse', skill.slug)}><Play size={13} /></button>}
+            {(getFilmSkillShowcase(skill) || isVideoRecreationSkill(skill)) && <button type="button" className="agent-skill-preview" aria-label={`如何使用 ${skill.name}`} title="如何使用" onClick={() => onOpenFactory('browse', skill.slug)}><CircleHelp size={13} /></button>}
             <button type="button" className="agent-skill-favorite" aria-label={`${favorite ? '取消收藏' : '收藏'} ${skill.name}`} aria-pressed={favorite} onClick={() => toggleSkillFavorite(key)}><Star size={14} /></button>
             {tab === 'user' && skill.source === 'user' && <button type="button" className="agent-skill-delete" aria-label={`删除 ${skill.name}`} title="删除 Skill" aria-expanded={confirm} disabled={deleting} onClick={() => {
               if (confirm) cancelDelete()

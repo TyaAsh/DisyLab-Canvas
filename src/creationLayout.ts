@@ -17,3 +17,11 @@ export function creationCandidatePositions(source: Rect, count: number, occupied
     ?? Math.max(source.y, ...occupied.map(rect => rect.y + rect.height + 64))
   return columns.map(left => ({ x: left, y }))
 }
+
+/** Keep a new media workflow out of existing nodes and groups. */
+export function availableCanvasPosition(preferred:Rect,occupied:readonly Rect[]) {
+  const rows=[...new Set([preferred.y,...occupied.map(rect=>rect.y+rect.height+64).filter(y=>y>=preferred.y)])].sort((a,b)=>a-b)
+  const y=rows.find(top=>!occupied.some(rect=>preferred.x<rect.x+rect.width+24&&preferred.x+preferred.width+24>rect.x&&top<rect.y+rect.height+24&&top+preferred.height+24>rect.y))
+    ?? Math.max(preferred.y,...occupied.map(rect=>rect.y+rect.height+64))
+  return {x:preferred.x,y}
+}
