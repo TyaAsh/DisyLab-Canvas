@@ -68,19 +68,21 @@ export function filmVideoSize(ratio: string, height: number) {
 }
 
 export type FilmClip = { blob: Blob; duration: number }
-export type FilmReview = { title: string; summary: string; assets?: { label: string; blob: Blob; kind: 'image' | 'video' }[]; paidRevision?: boolean; chooseAsset?: boolean }
+export type FilmReview = { title: string; summary: string; assets?: { label: string; blob: Blob; kind: 'image' | 'video' }[]; paidRevision?: boolean; chooseAsset?: boolean; confirmLabel?: string }
 export type FilmReviewAnswer = { action: 'continue' | 'revise'; notes: string; selected?: number }
 export type FilmImageTask = { index: number; stage: 'anchor' | 'storyboard' | 'keyframe'; title: string; prompt: string; aspectRatio: string }
 export type FilmMediaKey = { kind: 'image' | 'video'; index: number; attempt?: number; prompt: string; model: string }
 export type RestoredFilmMedia = { mediaId: string; blob: Blob; fileName: string; url?: string }
 export type FilmCheckpoint = {
+  pipeline?: 'cartoon-whole-v1'
   media: Array<FilmMediaKey & { mediaId: string; sourceUrl?: string }>
   reviews: Array<{ title: string; answer: FilmReviewAnswer }>
-  videoTasks?: Array<FilmMediaKey & { taskId: string }>
+  videoTasks?: Array<FilmMediaKey & { taskId: string; sourceUrl?:string; submittedAt?:string }>
   recoveredClips?: Array<{ index: number; attempt: number; mediaId: string; sourceUrl?: string }>
   mapStoryboardPanels?: boolean
 }
 type ProductionOptions = {
+  wholeCartoon?: boolean
   skill: SkillManifest
   subject: string
   ratio: string
@@ -99,6 +101,7 @@ type ProductionOptions = {
   onImageProgress?: (index: number, percent: number | undefined, status: string) => void
   onVideoStart: (firstFrameIndices: number[]) => Promise<void>
   onVideoProgress?: (percent: number, status: string) => void
+  onVideoResult?: (media:FilmMediaKey,sourceUrl:string,taskId:string)=>Promise<void>
   onVideoTask?: (media: FilmMediaKey, taskId: string) => Promise<void>
   onLog: (log: GenerationAdminLog, prompt: string) => void
   onMedia: (media: FilmMediaKey & { blob: Blob; sourceUrl?: string }) => Promise<void>
@@ -116,11 +119,15 @@ function filmSegmentDurations(skill: SkillManifest, duration: number, values: Pr
   return { transition, brandEnd, main: duration - transition * 3 - brandEnd }
 }
 
-export function filmRequestCounts(skill: SkillManifest, duration: number, profile: FilmVideoProfile, values: ProductionOptions['values']) {
+export function filmRequestCounts(skill: SkillManifest, duration: number, profile: FilmVideoProfile, values: ProductionOptions['values'], wholeCartoon = true) {
   const anchors = getFilmGuide(skill)?.anchors.filter((anchor) => !anchor.optionalField || values[anchor.optionalField]).reduce((sum, anchor) => sum + filmAnchorCount(anchor, values), 0) ?? 0
   const { transition, brandEnd, main } = filmSegmentDurations(skill, duration, values)
   const videos = planFilmShots(main, profile, skill.slug).length + transition + Number(Boolean(brandEnd))
-  return { images: anchors + videos + (skill.slug === 'cartoon-ad' ? Math.ceil(duration / 15) : 0), videos }
+  return { images: anchors + videos + (skill.slug === 'cartoon-ad' ? Math.ceil(duration / 15) : 0), videos: skill.slug === 'cartoon-ad' && wholeCartoon ? 1 : videos }
+}
+
+export function filmWholeDurationIssue(profile: FilmVideoProfile, seconds: number) {
+  if (!Number.isInteger(seconds) || seconds < profile.minSeconds || seconds > profile.maxSeconds || profile.durations && !profile.durations.includes(seconds)) return `当前模型一次生成支持${profile.durations ? profile.durations.join('、') : `${profile.minSeconds}–${profile.maxSeconds}`}秒。请调整成片时长或选择支持 ${seconds} 秒完整视频的模型。`
 }
 
 export function filmStoryboardPanels(start: number, length: number, duration: number) {
@@ -134,7 +141,7 @@ export function filmStoryboardPanels(start: number, length: number, duration: nu
   }).filter((range) => range !== undefined)
 }
 
-export async function generateFilmClips({ skill, subject, ratio, duration, values, image, imageResolution = '1K', imageReferenceLimit = 8, mapStoryboardPanels, video, profile, references, signal, onProgress, onImageStart, onImageProgress, onVideoStart, onVideoProgress, onVideoTask, onLog, onMedia, restoreMedia, review }: ProductionOptions) {
+export async function generateFilmClips({ skill, subject, ratio, duration, values, image, imageResolution = '1K', imageReferenceLimit = 8, mapStoryboardPanels, wholeCartoon = true, video, profile, references, signal, onProgress, onImageStart, onImageProgress, onVideoStart, onVideoProgress, onVideoTask, onVideoResult, onLog, onMedia, restoreMedia, review }: ProductionOptions) {
   const film = getFilmSkillShowcase(skill)
   const guide = getFilmGuide(skill)
   if (!film || !guide) throw new Error('这个 Skill 没有视频制作流程。')
@@ -144,6 +151,14 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
   const isToy = film.slug === 'toy-animation'
   if (isToy && !references.length) throw new Error('请先上传手办原图或三视图。')
   const isCartoon = film.slug === 'cartoon-ad'
+  const whole = isCartoon && wholeCartoon
+  if (whole) {
+    const issue = filmWholeDurationIssue(profile, duration)
+    if (issue) throw new Error(issue)
+    const anchorCount = guide.anchors.filter(spec => !spec.optionalField || values[spec.optionalField]).reduce((sum, spec) => sum + filmAnchorCount(spec, values), 0)
+    if (anchorCount + new Set(references).size > (profile.maxImages ?? 8)) throw new Error('当前视频模型无法同时接收全部角色、场景、道具与用户参考图。请减少参考图或选择支持更多图片的模型。')
+    if (anchorCount + new Set(references).size > imageReferenceLimit) throw new Error('当前图像模型无法同时接收全部元素以锁定分镜外观，请减少参考图或切换图像模型。')
+  }
   const { transition, brandEnd, main } = filmSegmentDurations(skill, duration, values)
   const baseShots = planFilmShots(main, profile, film.slug)
   const shots: Array<{ duration: number; requestSeconds: number; beat: string; brandEnd?: true }> = baseShots.map((shot, index) => ({
@@ -173,11 +188,11 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
   const storyboard = shots.map((shot, index) => (index + 1) + '. ' + shot.duration + ' 秒｜' + shot.beat + (panelLabel(index) ? `｜九宫格${panelLabel(index)}` : '')).join('\n')
   let assetIndex = 0
   const reviewStage = (stage: FilmReview) => review(stage, assetIndex)
-  const editText = async (title: string, summary: string) => {
+  const editText = async (title: string, summary: string, confirmLabel?: string) => {
     let notes = ''
     for (;;) {
       signal.throwIfAborted()
-      const answer = await reviewStage({ title, summary: notes ? summary + '\n\n修订：' + notes : summary })
+      const answer = await reviewStage({ title, summary: notes ? summary + '\n\n修订：' + notes : summary, confirmLabel })
       if (answer.action === 'continue') {
         if (notes) brief += '\n' + title + '确认：' + notes
         return
@@ -225,7 +240,8 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
       const input = [...anchors.map(({ url }) => url), ...references, ...candidates.map(({ url }) => url)]
       const direction = spec.separateCharacters ? `只画简报中的第 ${index + 1} 位角色。与其他角色的外形明显区分，渲染风格保持一致。` : `候选 ${index + 1}。`
       const anchorRatio = spec.aspectRatio ?? (spec.title.includes('道具') || spec.title.includes('材质') ? '1:1' : '16:9')
-      candidates.push(await makeImage('anchor', title, `${brief}\n${spec.prompt}\n${direction}\n${notes}`, anchorRatio, input))
+      const anchorPrompt = whole && spec.title === '场景道具' ? '建立全片统一场景与陈设参考：画清空间布局、地面、背景、主光方向及重要场景道具的位置、材质与尺度。按简报保留场景间的空间关系，人物不入画，禁止随意改变地点。' : whole && spec.separateCharacters ? spec.prompt.replace('半身', '全身').replace('人物长相原创', '身份以用户指定参考为准，没有参考才设计原创外形') + ' 固定头身比例、四肢、手部、鞋子和背面特征，全片沿用同一造型。' : spec.prompt
+      candidates.push(await makeImage('anchor', title, `${brief}\n${anchorPrompt}\n${direction}\n${notes}`, anchorRatio, input))
     }
     return candidates
   }
@@ -254,6 +270,7 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
       onProgress('生成' + title, 10)
       const render = (notes: string) => makeImage('storyboard', title, `${brief}\n绘制第 ${index + 1} 段九宫格分镜。只用黑白铅笔线条，不上色、不填灰。镜号从 ${index * 9 + 1} 连续标注，每格标运镜。锁定角色造型、身体特征与道具展示面。按该段时间码画动作、场景和已定台词，大特写与近景交替，避免连续同景别，适当用荷兰角。${index ? '与第一张分镜参考图的绘画风格和线条质感完全一致。' : ''}${index + 1 < boardCount ? '末格停在动作中，不得收尾。' : brandEnd ? '末格完成主剧情，独立品牌落版另出。' : '末格按已确认方案做品牌定格。'}\n${storyboard}\n${notes}`, '16:9', [...roleAnchors.map(({ url }) => url), ...boards.slice(0, 1).map(({ url }) => url), ...anchorUrls])
       if (index === 0) boards.push(...await reviewedImages(title, '先确认首张线稿风格，后续草图将沿用它。', async (notes) => [await render(notes)]))
+      else if (whole) boards.push(...await reviewedImages(title, '检查动作衔接、机位和角色是否延续上一张分镜。', async (notes) => [await render(notes)]))
       else boards.push(await render(''))
     }
   } else if (!isToy) {
@@ -275,7 +292,7 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
         const title = shot.brandEnd ? '品牌落版图' : `镜头 ${index + 1} 首帧`
         const direction = shot.brandEnd ? '单独画一张品牌落版图，确认字标拼写、留白和安全区。' : '单画面，无分屏和字幕。参考图用于造型锁定，九宫格只作为分镜指导。'
         const panel = panelLabel(index) ? `\n只把九宫格${panelLabel(index)}的第一格作为这一段首帧构图，按该格的机位、景别和场景出图。` : ''
-        assets.push(await makeImage('keyframe', title, `${brief}\n镜头 ${index + 1}：${shot.beat}\n${direction}${panel}\n${notes}`, ratio, [...roleUrls, ...shotBoards, ...anchorUrls, ...references]))
+        assets.push(await makeImage('keyframe', title, `${brief}\n镜头 ${index + 1}：${shot.beat}\n${direction}${panel}\n${notes}`, ratio, whole ? [...anchorUrls, ...references, ...shotBoards] : [...roleUrls, ...shotBoards, ...anchorUrls, ...references]))
       }
       return assets
     }
@@ -283,6 +300,37 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
   })()
 
   signal.throwIfAborted()
+  if (whole) {
+    // Boards and independent keyframes are review artifacts. Shared identity/environment
+    // anchors drive ONE temporal generation, rather than interpolating shot images.
+    const shared = [...new Set([...anchorUrls, ...references])]
+    const urls = shared.map(url => publicImageSourceUrl(url) ?? url)
+    if (profile.requiresPublicImage && urls.some(url => !publicImageSourceUrl(url))) throw new Error('当前视频连接需要 HTTPS 参考图，已确认的素材保留在画布。')
+    let notes = '', attempt = 0
+    for (;;) {
+      await editText('完整视频生成确认', `${duration} 秒 · ${ratio} · ${profile.resolution} · ${video.model}\n一次生成 1 条完整视频，使用视频额度。沿用已确认的角色、场景、道具及分镜；修改后会先更新方案再确认。`, `确认，生成 ${duration} 秒完整视频`)
+      const prompt = `${brief}\n用户审阅后的修改：${notes || '无额外修改'}\n生成一条完整的 ${duration} 秒 3D 卡通广告，一个视频文件，在同一个任务中完成全部时间轴。\n统一元素参考：${anchors.map((anchor, i) => `图 ${i + 1}=${anchor.label}`).join('；')}。后续图片为用户原始素材。角色的脸、体型、服装、配色、配饰全片固定，多角色分别绑定身份，不串脸、不复制。场景空间布局、光向和产品/道具形状尺寸保持一致。\n按时间顺序执行下方分镜，连贯完成动作与运镜：\n${storyboard}\n每个动作保留起势、过程和落势，延续速度、行进方向、视线、手部抓握与道具接触关系；跟拍、推拉和环绕运动沿连续轨迹平滑加减速。切镜时保持运动轴线、屏幕方向和空间关系，使用匹配动作或自然遮挡衔接，不逐镜重新设计人物与环境。预览图只用于用户审阅，本次只使用已确认的统一元素锚点，不把分镜或关键帧插值成幻灯片。禁止分屏、格线、重复定格、突变换装、角色变形和无关水印。\n全片为 ${ratio}，严格 ${duration} 秒，按节奏完成品牌收尾；保持动作与环境声音同步，不编造未提供的对白。`
+      if (profile.promptLimit && Array.from(prompt).length > profile.promptLimit) throw new Error('完整视频方案超过模型提示词上限，请精简需求或切换模型；已确认预览会保留。')
+      const finalPrompt = prompt
+      await onVideoStart(anchors.map(anchor => anchor.index))
+      const media = { kind: 'video' as const, index: 0, attempt: attempt++, prompt: finalPrompt, model: video.model }
+      const restored = await restoreMedia?.(media)
+      const { width, height } = filmVideoSize(ratio, filmResolutionHeight(profile.resolution))
+      onProgress(restored ? '已恢复完整视频' : '正在生成完整视频', 40)
+      const clip = restored ?? await generateRemoteVideo(video, {
+        prompt: finalPrompt, seconds: duration, size: `${width}x${height}`, resolution: profile.resolution, aspectRatio: ratio,
+        mode: 'image_reference', referenceImages: urls, generateAudio: true, signal,
+        onTaskId: taskId => onVideoTask?.(media, taskId),
+        onResultUrl: (url,taskId)=>{void onVideoResult?.(media,url,taskId).catch(()=>undefined)},
+        onProgress: (percent, state) => { onVideoProgress?.(percent, state === 'downloading' ? '正在下载完整视频' : '正在生成完整视频'); onProgress('正在生成完整视频', 40 + percent * .45) },
+        captureAdminLog: log => onLog(log, finalPrompt),
+      })
+      if (!restored) await onMedia({ ...media, blob: clip.blob, sourceUrl: 'sourceUrl' in clip ? clip.sourceUrl : undefined })
+      const answer = await reviewStage({ title: '检查完整视频', summary: '检查全片角色、动作、运镜和道具是否一致。满意后保存原始完整视频；修改会重新生成整条视频并使用额度。', assets: [{ label: `${duration} 秒完整视频`, blob: clip.blob, kind: 'video' }], paidRevision: true, confirmLabel: '满意，保存完整视频' })
+      if (answer.action === 'continue') return [{ blob: clip.blob, duration }]
+      notes = [notes, answer.notes].filter(Boolean).join('\n').slice(-1400)
+    }
+  }
   await onVideoStart(frames.map(({ index }) => index))
 
   const videoAttempts = new Map<number, number>()
@@ -313,6 +361,7 @@ export async function generateFilmClips({ skill, subject, ratio, duration, value
       prompt, seconds: shot.requestSeconds, size: width + 'x' + height, resolution, aspectRatio: ratio,
       mode: 'image_reference', referenceImages: urls, generateAudio: true, signal,
       onTaskId: (taskId) => onVideoTask?.(media, taskId),
+      onResultUrl:(url,taskId)=>{void onVideoResult?.(media,url,taskId).catch(()=>undefined)},
       onProgress: (percent, status) => {
         shotProgress[index] = Math.max(0, Math.min(100, percent))
         const overall = shotProgress.reduce((sum, value) => sum + value, 0) / shots.length

@@ -4,7 +4,9 @@ import { Film, Frame, ImagePlus, X } from 'lucide-react'
 import type { AgentGenerationSettings } from '../agent'
 import { AGENT_VIDEO_WORKFLOWS, type ComposerParameterOptions } from '../agentComposer'
 import { ImageOutputToggles } from './ImageOutputToggles'
+import { ModelReferenceSpecs } from '../ModelReferenceSpecs'
 import { ModelSpecsCard } from './ModelSpecsCard'
+import { VideoReferenceAudioField } from '../VideoReferenceAudioField'
 
 type Props = {
   kind: 'image' | 'video'
@@ -64,11 +66,13 @@ export function AgentGenerationParameters({ kind, modelName, options, value, onC
       {inputIssue && inputIssue !== modeHint && <p className="agent-video-input-issue" role="status">{inputIssue}</p>}
       {options.modes?.length === 0 && <p role="alert" className="video-mode-hint">当前接口尚未接通此型号的生成方式，请切换模型。</p>}
     </section>}
+    {kind === 'video' && workflow!=='frames' && options.audio && <VideoReferenceAudioField modelKey={options.audio.modelKey} limit={options.audio.limit} ruleText={options.audio.detail} value={value.referenceAudioLinks||''} assetOnly={false} onChange={referenceAudioLinks=>onChange({referenceAudioLinks})}/>}
     {kind === 'image' && Boolean(options.qualities?.length) && <section><label>画质</label><div className="image-detail-options">{options.qualities?.map(option => choice('detail', option.value, option.label, value.detail === option.value, () => onChange({ detail: option.value })))}</div></section>}
     {!inheritsSource && options.resolutions.length > 0 && <section><label>清晰度</label><div className={kind === 'image' ? 'image-resolution-options' : 'video-quality-options'}>{options.resolutions.map(option => choice('resolution', option.value, option.label, value.resolution === option.value, () => onChange({ resolution: option.value })))}</div></section>}
     {kind === 'video' && !inheritsSource && durations.length > 0 && <section><label>视频时长</label>{durations.length > 8 ? <div className="video-duration-control"><input type="range" aria-label="视频时长" aria-valuetext={`${value.duration} 秒`} min={0} max={durations.length - 1} step={1} value={durationIndex} onChange={event => onChange({ duration: Number(durations[Number(event.target.value)].value) })}/><b>{value.duration} 秒</b></div>
       : <div className="video-quality-options">{durations.map(option => choice('duration', option.value, option.label, value.duration === Number(option.value), () => onChange({ duration: Number(option.value) })))}</div>}</section>}
     {!inheritsSource && options.ratios.length > 0 && <section><label>比例</label><div className={kind === 'image' ? 'image-ratio-options' : 'video-ratio-options'}>{options.ratios.map(option => choice('ratio', option.value, option.label, value.aspectRatio === option.value, () => onChange({ aspectRatio: option.value }), true))}</div></section>}
+    <ModelReferenceSpecs baseUrl={options.baseUrl} model={options.modelId}/>
     <section><label>{kind === 'image' ? '生成张数' : '生成数量'}</label><div className={kind === 'image' ? 'image-resolution-options' : 'video-quality-options'}>{[1,2,3,4].map(count => choice('count', String(count), `${count} ${kind === 'image' ? '张' : '条'}`, value.count === count, () => onChange({ count })))}</div></section>
     </div>
   </motion.section>

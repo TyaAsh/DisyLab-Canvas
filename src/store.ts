@@ -29,6 +29,7 @@ export type ApiModelConfig = {
   enabled: boolean
   manuallyEnabled?: boolean
   metadata?: ModelMetadata
+  audioProtocol?: 'seed'|'speech'|'minimax'|'task'
 }
 
 export type ApiConnection = {
@@ -142,6 +143,7 @@ function readApiSettings(): ApiSettings {
                   enabled: model.enabled !== false,
                   manuallyEnabled: typeof model.manuallyEnabled === 'boolean' ? model.manuallyEnabled : undefined,
                   metadata: readModelMetadata(model.metadata),
+                  ...(['seed','speech','minimax','task'].includes(String(model.audioProtocol))?{audioProtocol:model.audioProtocol as ApiModelConfig['audioProtocol']}:{}),
                 }]
               })
             : [],

@@ -15,6 +15,7 @@ export type VideoVariant = {
 
 export type PendingVideoResult = {
   id: string
+  submittedAt?: string
   taskId?: string
   sourceUrl?: string
   binding: VideoResultBinding

@@ -2,6 +2,8 @@ const KEY_PREFIX = 'hfsy-reference-images/'
 const EXPIRATION_SECONDS = 4 * 60 * 60
 const VIDEO_MAX_BYTES = 24 * 1024 * 1024
 const IMAGE_MAX_BYTES = 20 * 1024 * 1024
+const AUDIO_MAX_BYTES = 24 * 1024 * 1024
+const AUDIO_TYPES = new Set(['audio/mpeg','audio/wav','audio/mp4','audio/aac','audio/ogg','audio/webm','audio/flac','audio/opus'])
 const VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime'])
 const HFSY_HOSTS = new Set(['www.hfsyapi.cn', 'api.hfsyapi.cn', 'apigo.hfsyapi.cn'])
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -65,11 +67,11 @@ export async function onRequest({ request, env }) {
       const id = url.searchParams.get('id') ?? ''
       if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)) return new Response(null, { status: 404, headers: HEADERS })
       const { value, metadata } = await assets.getWithMetadata(KEY_PREFIX + id, { type: 'arrayBuffer' })
-      if (!value || (!IMAGE_TYPES.has(metadata?.contentType) && !VIDEO_TYPES.has(metadata?.contentType)) || !(metadata.expiresAt > Date.now())) {
+      if (!value || (!IMAGE_TYPES.has(metadata?.contentType) && !VIDEO_TYPES.has(metadata?.contentType) && !AUDIO_TYPES.has(metadata?.contentType)) || !(metadata.expiresAt > Date.now())) {
         return new Response(null, { status: 404, headers: HEADERS })
       }
       const headers = { ...HEADERS, 'Content-Type': metadata.contentType, 'Content-Length': String(value.byteLength) }
-      if (VIDEO_TYPES.has(metadata.contentType)) {
+      if (VIDEO_TYPES.has(metadata.contentType) || AUDIO_TYPES.has(metadata.contentType)) {
         headers['Accept-Ranges'] = 'bytes'
         const range = request.method === 'GET' ? request.headers.get('Range') : null
         if (range) {
@@ -90,9 +92,10 @@ export async function onRequest({ request, env }) {
     if (request.method !== 'POST') return error('请求方法不受支持', 405)
     const type = request.headers.get('content-type') ?? ''
     const video = VIDEO_TYPES.has(type)
-    if (!video && !IMAGE_TYPES.has(type)) return error('参考素材须为 PNG、JPEG、WebP、GIF、MP4 或 MOV', 415)
-    const maxBytes = video ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES
-    const label = video ? '参考视频' : '参考图'
+    const audio = AUDIO_TYPES.has(type)
+    if (!video && !audio && !IMAGE_TYPES.has(type)) return error('请使用支持的图片、MP4 / MOV 或音频文件', 415)
+    const maxBytes = video ? VIDEO_MAX_BYTES : audio ? AUDIO_MAX_BYTES : IMAGE_MAX_BYTES
+    const label = video ? '参考视频' : audio ? '参考音频' : '参考图'
     if (Number(request.headers.get('content-length')) > maxBytes) return error(`${label}超过 ${maxBytes / 1024 / 1024} MB`, 413)
     const authorization = request.headers.get('authorization') ?? ''
     if (!/^Bearer [^\s]{8,512}$/.test(authorization)) return error('请配置有效的 HFSY API Key', 401)
@@ -109,7 +112,15 @@ export async function onRequest({ request, env }) {
 
     const bytes = await readAsset(request, maxBytes)
     if (!bytes) return error(`${label}超过 ${maxBytes / 1024 / 1024} MB 或文件为空`, 413)
-    const valid = video
+    const header = new TextDecoder('latin1').decode(bytes.subarray(0,256))
+    const audioValid = type==='audio/wav' ? header.startsWith('RIFF')&&header.slice(8,12)==='WAVE'
+      : type==='audio/mpeg' ? header.startsWith('ID3')||bytes[0]===255&&(bytes[1]&0xe0)===0xe0
+      : type==='audio/mp4' ? header.slice(4,8)==='ftyp'
+      : type==='audio/ogg'||type==='audio/opus' ? header.startsWith('OggS')
+      : type==='audio/flac' ? header.startsWith('fLaC')
+      : type==='audio/webm' ? bytes[0]===0x1a&&bytes[1]===0x45&&bytes[2]===0xdf&&bytes[3]===0xa3
+      : type==='audio/aac' ? bytes[0]===255&&(bytes[1]&0xf6)===0xf0 : false
+    const valid = audio ? audioValid : video
       ? bytes.length >= 12 && ['ftyp', 'moov', 'mdat', 'wide', 'free'].includes(new TextDecoder().decode(bytes.subarray(4, 8)))
       : matchesImageType(bytes, type)
     if (!valid) return error(`${label}格式与文件内容不匹配`, 415)

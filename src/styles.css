@@ -38,11 +38,13 @@
   --danger-soft: rgba(255, 130, 122, .11);
   --success: #70d394;
   --canvas-dot: rgba(227, 232, 224, .17);
-  --edge: rgba(173, 180, 169, .42);
-  --edge-start: #737873;
-  --edge-middle: #b9bdb9;
-  --edge-end: #808580;
-  --edge-flow: #eef0ed;
+  --edge: rgba(176, 176, 176, .42);
+  --edge-start: #767676;
+  --edge-middle: #bcbcbc;
+  --edge-end: #838383;
+  --edge-flow: #ededed;
+  --edge-focus: #bdbdbd;
+  --edge-focus-glow: #dedede;
   --minimap-mask: rgba(7, 9, 8, .68);
   --minimap-node: #777c78;
   --minimap-bg: #1b1d1c;
@@ -170,28 +172,24 @@ button { border: 0; cursor: pointer; }
 .react-flow__edge-path { stroke-linecap: round; transition: opacity .2s ease, stroke-width .2s ease, filter .2s ease; }
 .luminous-edge-glow { fill: none; stroke-width: 8; stroke-linecap: round; opacity: .16; filter: blur(4px); pointer-events: none; }
 .luminous-edge-core { fill: none; stroke-width: 1.8 !important; stroke-linecap: round; opacity: .7; }
-.luminous-edge-flow { fill: none; stroke: var(--edge-flow); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 10px 24px; stroke-dashoffset: 0; opacity: .82; filter: drop-shadow(0 0 4px rgba(236, 239, 235, .82)); pointer-events: none; animation: luminous-edge-travel 1.65s linear infinite; }
+.luminous-edge-flow { fill: none; stroke: var(--edge-flow); stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 10px 24px; stroke-dashoffset: 0; opacity: .7; filter: none; pointer-events: none; animation: luminous-edge-travel 2.2s linear infinite; }
 .react-flow__edge.is-node-focused .luminous-edge-glow {
-  stroke: var(--accent) !important;
-  stroke-width: 14;
-  opacity: .46;
-  filter: blur(5.5px) drop-shadow(0 0 5px rgba(112, 181, 255, .46));
-  animation: selected-edge-breathe 1.55s ease-in-out infinite;
+  stroke: var(--edge-focus-glow) !important;
+  stroke-width: 5;
+  opacity: .16;
+  filter: blur(1.5px);
 }
 .react-flow__edge.is-node-focused .luminous-edge-core {
-  stroke: #f9faf7 !important;
-  stroke-width: 2.7 !important;
-  opacity: 1;
-  filter: drop-shadow(0 0 3px rgba(255, 255, 252, .9)) drop-shadow(0 0 7px rgba(167, 147, 255, .42));
+  stroke: var(--edge-focus) !important;
+  stroke-width: 1.6 !important;
+  opacity: .85;
+  filter: none;
 }
 .react-flow__edge.is-node-focused .luminous-edge-flow {
-  stroke-width: 3.2;
-  opacity: 1;
-  filter: drop-shadow(0 0 7px rgba(255, 255, 252, 1));
-}
-@keyframes selected-edge-breathe {
-  0%, 100% { opacity: .38; }
-  50% { opacity: .62; }
+  stroke: var(--edge-flow);
+  stroke-width: 1.85;
+  opacity: .7;
+  filter: none;
 }
 @keyframes luminous-edge-travel {
   to { stroke-dashoffset: -34px; }
@@ -820,15 +818,29 @@ button { border: 0; cursor: pointer; }
 
 .react-flow__node.dragging { will-change: transform; }
 .is-performance-mode .luminous-edge-glow { display: none; }
+.is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-glow {
+  display: block;
+  stroke-width: 4;
+  opacity: .12;
+  filter: blur(.8px);
+  animation: none;
+}
 .is-performance-mode .luminous-edge-core,
 .is-performance-mode .luminous-edge-flow { filter: none; }
 .is-performance-mode .luminous-edge-flow { display: none; animation: none; }
-.is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-flow { display:none; }
+.is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-flow {
+  display: block;
+  stroke-width: 1.8;
+  opacity: .7;
+  filter: none;
+  /* A single stepped dash animation keeps direction visible without glow or per-frame breathing. */
+  animation: luminous-edge-travel 2.4s steps(30, end) infinite;
+}
 @media (prefers-reduced-motion:reduce) { .is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-flow { display:none; animation:none; } }
-.is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-core { stroke: var(--accent) !important; stroke-width: 2 !important; opacity: 1; filter: none; animation:energy-edge-breathe 2.8s ease-in-out infinite; }
-@keyframes energy-edge-breathe { 0%,100% { opacity:.62; } 50% { opacity:1; } }
+.is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-core { stroke: var(--edge-focus) !important; stroke-width: 1.6 !important; opacity: .85; filter: none; animation: none; }
 @media (prefers-reduced-motion:reduce) { .is-performance-mode .react-flow__edge.is-node-focused .luminous-edge-core { animation:none; } }
-.is-performance-mode.is-node-dragging .luminous-edge-flow { display: none; animation-play-state: paused; }
+.is-performance-mode:is(.is-node-dragging, .is-canvas-interacting) .react-flow__edge.is-node-focused .luminous-edge-flow { display: none; animation-play-state: paused; }
+.is-performance-mode:is(.is-node-dragging, .is-canvas-interacting) .react-flow__edge.is-node-focused .luminous-edge-glow { display: none; }
 .is-performance-mode.is-node-dragging .disy-node,
 .is-performance-mode.is-node-dragging .canvas-group-node,
 .is-performance-mode.is-node-dragging .react-flow__edge-path { transition: none; }
@@ -3737,13 +3749,13 @@ body.is-resizing-node-editor { cursor: ns-resize !important; user-select: none !
 .api-provider-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0; min-height: 51px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--canvas) 45%, transparent); transition: border-color .16s, background .16s; }
 .api-provider-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--ink) 5%, var(--canvas)); }
 .api-provider-card.is-active { border-color: var(--accent-border); background: var(--accent-soft); }
-.api-provider-card.is-custom { grid-column: 1 / -1; }
+.api-provider-card.is-custom, .api-provider-card.is-featured { grid-column: 1 / -1; }
 .api-provider-card button { appearance: none; display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 7px; text-align: left; border-radius: 9px; color: var(--ink); background: transparent; box-shadow: none; }
 .api-provider-card button > b { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 28px; border-radius: 8px; color: var(--accent); background: var(--accent-soft); font-size: 9px; }
 .api-provider-card button > span { display: grid; min-width: 0; gap: 3px; line-height: 1.2; }
 .api-provider-card strong { color: var(--ink); font-size: 11px; }
 .api-provider-card small { color: var(--muted); font-size: 9px; overflow-wrap: anywhere; }
-.api-provider-card:nth-child(-n+2) small { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
+.api-provider-card.is-featured small { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
 .api-provider-card > a { width: 27px; height: 29px; margin-right: 4px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
 .api-provider-card > a:hover, .api-provider-resources a:hover { color: var(--ink); background: var(--accent-soft); }
 .api-provider-card :is(button, a):focus-visible, .api-provider-resources a:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }

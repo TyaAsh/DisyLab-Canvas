@@ -33,7 +33,8 @@ export function defaultMediaModelEnabled(model: { id: string; capability: ModelC
   const id = model.id.trim().toLowerCase().replace(/[ _]+/g, '-')
   if (model.capability === 'image') return /^(?:gpt-image-2|gpt-image-2\.6(?:-(?:flare|sunburst))?)$/.test(id)
     || /^(?:nano-banana|seedream)(?:-|$)/.test(id)
-  if (model.capability === 'video') return /^(?:sd-|wan(?:[-.\d]|$))/.test(id) || id === 'minimax-h3'
+  if (model.capability === 'video') return /^(?:sd-|happywan-|wan(?:[-.\d]|$))/.test(id) || id === 'video-upscale'
+  if (model.capability === 'audio') return id === 'seed-audio-1.5'
   return false
 }
 
@@ -113,20 +114,34 @@ export function parseHfsyMarketplaceCatalog(payload: unknown): CatalogModel[] {
     const groups = Array.isArray(item.enable_groups) ? item.enable_groups.filter((group) => typeof group === 'string' && group.trim()) : []
     const endpoints = Array.isArray(item.supported_endpoint_types) ? item.supported_endpoint_types : []
     const tagText = tags.join(' ')
-    const capability: ModelCapability = /视频/.test(tagText) ? 'video' : /图片|图像/.test(tagText) ? 'image' : /文本/.test(tagText) ? 'text' : 'unknown'
+    const capability: ModelCapability = /视频/.test(tagText) ? 'video' : /图片|图像/.test(tagText) ? 'image' : /文本/.test(tagText) ? 'text' : /音频|语音/.test(tagText) ? 'audio' : readDeclaredCapability(item, id)
     const name = String(item.name ?? item.display_name ?? item.displayName ?? id)
     if (!id || isRemovedModel({ id, name }) || capability === 'unknown' || groups.length === 0 || endpoints.length === 0 || !readModelAvailability(item)) continue
     let constraints: Record<string, unknown> = {}
-    try { const parsed = typeof item.constraints === 'string' ? JSON.parse(item.constraints) : {}; constraints = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {} } catch { /* missing or malformed optional metadata */ }
+    try { const parsed = typeof item.constraints === 'string' ? JSON.parse(item.constraints) : item.constraints; constraints = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {} } catch { /* missing or malformed optional metadata */ }
     const numeric = (key: string) => { const n = Number(constraints?.[key]); return constraints?.[key] !== undefined && Number.isFinite(n) ? n : undefined }
     const metadata = readModelMetadata({
       description:item.description,
       sourceUrl:`https://apigo.hfsyapi.cn/pricing/model?name=${encodeURIComponent(id)}`,
       fetchedAt:new Date().toISOString(),
       price:Number(item.quota_type) === 1 && typeof item.model_price === 'number' ? { amount:item.model_price, currency:'CNY', unit:item.price_per_second_display === true ? 'second' : 'request' } : undefined,
-      limits:{ images:numeric('image_upload_limit'), videos:numeric('video_upload_limit'), audios:numeric('audio_upload_limit'), prompt:numeric('prompt_max_length'), maxImageBytes:numeric('image_upload_total_max_size'), durations:constraints.video_duration_options, ratios:constraints.aspect_ratio_options, resolutions:constraints.image_output_resolution_options },
+      limits:{ images:numeric('image_upload_limit'), videos:numeric('video_upload_limit'), audios:numeric('audio_upload_limit'), prompt:numeric('prompt_max_length'), maxImageBytes:numeric('image_upload_total_max_size'), durations:constraints.video_duration_options, ratios:constraints.aspect_ratio_options, resolutions:constraints.video_resolution_options ?? constraints.image_output_resolution_options },
     })
     models.push({ id, name: id, capability, ...(metadata ? { metadata } : {}) })
   }
   return Array.from(new Map(models.map((model) => [model.id, model])).values()).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Public HFSY snapshot (2026-12-08), used only for IDs returned by the account. */
+export function hfsyFixedWanMetadata(id:string):ModelMetadata|undefined {
+  const amount:Record<string,number>={'happywan-480-fixed-nv':3.9,'happywan-720-fixed-nv':8.9,'happywan-1080-fixed-nv':16.6}
+  if(amount[id]===undefined)return
+  return {description:'按条计费，支持 4–45 秒视频、最多 50 张图片和 10 段音频；不接收参考视频，素材合计最多 50 个。',sourceUrl:'https://www.hfsyapi.cn/docs/api?model='+encodeURIComponent(id),fetchedAt:'2026-12-08T00:00:00Z',price:{amount:amount[id],currency:'CNY',unit:'request'},limits:{images:50,videos:0,audios:10,prompt:15000,ratios:['9:16','3:4','1:1','4:3','16:9'],durations:Array.from({length:42},(_,i)=>i+4)}}
+}
+
+export function listedVideoCost(metadata:ModelMetadata|undefined,seconds:number,count=1) {
+  const price=metadata?.price
+  if(!price)return null
+  const total=price.amount*Math.max(1,count)*(price.unit==='second'?seconds:1)
+  return {label:'约 ¥'+total.toFixed(2),title:'公开标价 ¥'+price.amount+' / '+(price.unit==='second'?'秒':'条')+'；预计 '+count+' 条，实际费用以账号分组和厂商调用日志为准'}
 }

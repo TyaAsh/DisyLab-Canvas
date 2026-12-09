@@ -40,7 +40,7 @@
 .director-dialog-camera .director-dialog-content{padding-top:8px;padding-bottom:8px}
 .director-motion-live{animation:director-image-in .16s ease}
 @media(prefers-reduced-motion:reduce){.image-node-editor-positioner,.image-node-editor-positioner>.image-node-editor{transition:none!important}}
-.image-node-editor-positioner{transition:left .28s cubic-bezier(.22,1,.36,1),top .28s cubic-bezier(.22,1,.36,1),width .32s cubic-bezier(.22,1,.36,1),transform .32s cubic-bezier(.22,1,.36,1)}
+.image-node-editor-positioner{transition:width .32s cubic-bezier(.22,1,.36,1),transform .32s cubic-bezier(.22,1,.36,1)}
 .image-node-editor-positioner>.image-node-editor{transition:height .32s cubic-bezier(.22,1,.36,1),max-height .32s cubic-bezier(.22,1,.36,1)}
 .disy-shell.is-node-dragging .image-node-editor-positioner,.disy-shell.is-canvas-interacting .image-node-editor-positioner{transition:none}
 @media(max-width:620px){.director-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}.director-dialog>header{padding:15px 16px 8px}.director-dialog-content{padding:12px 16px 16px}.director-dialog>footer{padding:12px 16px 16px}.director-camera-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.director-camera-preview{margin-bottom:10px}.director-motion-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 9px}.director-setting-open{max-width:170px;width:100%;min-width:0}.director-tool-row>button{padding:4px 9px;gap:5px;height:30px;white-space:nowrap}.image-node-editor-positioner.is-media-expanded{width:calc(100vw - 24px)!important}}

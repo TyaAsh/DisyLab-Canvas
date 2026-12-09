@@ -15,7 +15,8 @@ function compile(file,dependencies={}){
 }
 const model=compile('./storyboardModel.ts')
 const thumbnail=compile('./VideoReferenceThumbnail.tsx',{'./localDb':{loadHistoryMedia:async()=>null}})
-const select=compile('./skill-ui/AgentSelect.tsx')
+const popover=compile('./useAnchoredPopover.ts')
+const select=compile('./skill-ui/AgentSelect.tsx',{'../useAnchoredPopover':popover})
 const {StoryboardSequence}=compile('./StoryboardSequence.tsx',{'./storyboardModel':model,'./VideoReferenceThumbnail':thumbnail,'./skill-ui/AgentSelect':select})
 const noop=()=>{}
 const render=(shot,{videoSources=new Map(),availableIds=new Set(['original-image']),...extra}={})=>renderToStaticMarkup(React.createElement(StoryboardSequence,{

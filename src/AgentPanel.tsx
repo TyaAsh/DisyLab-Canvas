@@ -1,4 +1,6 @@
 import { AgentGenerationParameters } from './skill-ui/AgentGenerationParameters'
+import { isVideoRecreationSkill } from './skills/manifests/official/videoRecreation'
+import { VideoRecreationSkillGuide } from './skill-ui/VideoRecreationSkillGuide'
 import { AgentDirections } from './skill-ui/AgentDirections'
 import { AgentMediaResults } from './skill-ui/AgentMediaResults'
 import { AGENT_WORKFLOWS, type AgentWorkflow } from './agentInteraction'
@@ -27,6 +29,7 @@ import { legacyStoryboardOperation } from './agentImageOperations'
 import { AgentSkillCreator } from './skill-ui/AgentSkillCreator'
 import { AgentSkillMenu } from './skill-ui/AgentSkillMenu'
 import { AgentFilmReview } from './skill-ui/AgentFilmReview'
+import { VideoTaskWaitNotice, type VideoTaskWaitState } from './VideoTaskWaitNotice'
 import { AgentImageOperationReview } from './skill-ui/AgentImageOperationReview'
 import { AgentQuestions } from './skill-ui/AgentQuestions'
 import { AgentCanvasEditReview } from './skill-ui/AgentCanvasEditReview'
@@ -41,7 +44,7 @@ import type { SkillManifest } from './skills/types'
 export type AgentModelOption = {
   key: string; name: string; connectionName: string; description?: string; outputs?: readonly ImageOutput[]
   imageParameters?: { baseUrl: string; modelId: string; ratios: SelectOption[]; resolutions: SelectOption[]; qualities: SelectOption[]; maxReferences?: number }
-  videoParameters?: { ratios: SelectOption[]; resolutions: SelectOption[]; durations: SelectOption[]; modes?: Array<SelectOption & { detail?: string }>; editing?: VideoEditingOptions }
+  videoParameters?: { baseUrl?:string;modelId?:string;ratios: SelectOption[]; resolutions: SelectOption[]; durations: SelectOption[]; modes?: Array<SelectOption & { detail?: string }>; editing?: VideoEditingOptions; audio?: {modelKey:string;limit?:number;detail:string} }
 }
 export type AgentConversationOption = { id: string; title: string; updatedAt: string }
 
@@ -148,6 +151,7 @@ type Props = {
   onReadWebReference: (url: URL, modelKey: string, signal: AbortSignal, pastedText?: string) => Promise<AgentWebReference>
   onSaveWebReference: (reference: AgentWebReference) => void
   getVideoPlanIssue: (plan: AgentVideoPlan) => string | undefined
+  getVideoTaskWait?: (nodeId: string) => VideoTaskWaitState | undefined
   getImagePlanIssue: (plan: AgentImagePlan) => string | undefined
   conversations: AgentConversationOption[]
   activeConversationId: string
@@ -157,6 +161,7 @@ type Props = {
   startSkillAuthoring: boolean
   onSkillAuthoringStarted: () => void
   onAttachSkill: (skill: SkillManifest) => void
+  onVideoRecreation: (brief: string, references: AgentImageReference[]) => void
   onRemoveSkill: () => void
   filmRun: { nodeId: string; mediaNodeId?: string; label: string } | null
   filmReview: { id: string; stage: FilmReview; answer: (value: FilmReviewAnswer) => void } | null
@@ -955,6 +960,7 @@ export function AgentPanel(props: Props) {
   const submit = (answers?: string, directionChoice?: AgentTurnOptions['directionChoice']) => {
     const invocationText = [answers, getInvocationText()].filter(Boolean).join('\n\n')
     const value = [answers, getEditorText()].filter(Boolean).join('\n\n')
+    if (attachedSkill && isVideoRecreationSkill(attachedSkill)) { props.onVideoRecreation(invocationText, getEditorReferences()); return }
     if (!value) return
     if (composerMode !== 'agent' && !attachedSkill && directionChoice?.action !== 'refine' && !mediaModel) {
       setPromptError('请先选择' + (mediaKind === 'image' ? '生图' : '视频') + '模型。')
@@ -1034,7 +1040,7 @@ export function AgentPanel(props: Props) {
     const finished = plans.filter(plan => plan.results?.length)
     if (!finished.length) return null
     const submitted = plans.filter(plan => !['proposed', 'ready'].includes(plan.status))
-    return <AgentMediaResults kind={kind} items={finished.flatMap(plan => (plan.results ?? []).map((result, index) => ({
+    return <><AgentMediaResults kind={kind} items={finished.flatMap(plan => (plan.results ?? []).map((result, index) => ({
       ...result, id: `${plan.id}:${result.id}`, nodeId: plan.nodeId, label: plan.label ? `${plan.label}${(plan.results?.length ?? 0) > 1 ? ` · ${index + 1}` : ''}` : undefined,
     })))} expected={submitted.reduce((count, plan) => count + plan.count, 0)} running={submitted.some(plan => plan.status === 'running')}
       meta={[...new Set(finished.map(plan => 'videoModelId' in plan && plan.generationMode === 'edit' && props.videoModels.find(model => model.key === `${plan.videoConnectionId ?? ''}::${plan.videoModelId ?? ''}`)?.videoParameters?.editing?.inheritsSource
@@ -1042,6 +1048,7 @@ export function AgentPanel(props: Props) {
         : [plan.aspectRatio === 'auto' ? '自适应' : plan.aspectRatio, plan.resolution, 'duration' in plan ? `${plan.duration} 秒` : undefined].filter(Boolean).join(' · ')))].join(' / ')}
       issues={finished.flatMap(plan => plan.error ? [`${plan.label ? `${plan.label}：` : ''}${plan.error}`] : [])}
       onDownloadImage={props.onDownloadImage} onLocate={props.agentOnly ? undefined : props.onLocateCanvasNode}/>
+      {kind === 'video' && finished.filter(plan => plan.status === 'running' && plan.nodeId).map(plan => <VideoTaskWaitNotice key={plan.id} {...props.getVideoTaskWait?.(plan.nodeId!)}/>)}</>
   }
   const renderPlan = (storedPlan: AgentImagePlan, collapsible = false) => {
     const { plan, model: imageModel, key: imageModelKey, outputIntent, referenceIssue } = reviewImagePlan(storedPlan)
@@ -1177,12 +1184,12 @@ export function AgentPanel(props: Props) {
       <button type="button" onClick={() => props.onCancelVideoPlan(plan.id)}>取消本次生成</button>
     </section>
     const statusLabel = plan.status === 'ready' ? '待确认' : plan.status === 'running' ? '生成中' : plan.status === 'completed' ? '已完成' : plan.status === 'cancelled' ? '已取消' : '失败'
-    if (plan.status !== 'ready') return <button type="button" key={plan.id} className={`agent-plan-card agent-video-plan-card is-${plan.status} is-collapsed`} disabled={!plan.nodeId} onClick={() => !props.agentOnly && plan.nodeId && props.onLocateCanvasNode(plan.nodeId)}>
+    if (plan.status !== 'ready') return <div key={plan.id} className="agent-video-plan-state"><button type="button" className={`agent-plan-card agent-video-plan-card is-${plan.status} is-collapsed`} disabled={!plan.nodeId} onClick={() => !props.agentOnly && plan.nodeId && props.onLocateCanvasNode(plan.nodeId)}>
       <span><Film size={15} /><strong>{plan.status === 'completed' ? '视频已生成' : plan.status === 'running' ? '视频生成中' : plan.status === 'failed' ? '视频生成失败' : '视频方案已取消'}</strong></span>
       <span className="agent-plan-collapsed-meta">{inheritsSource ? '视频编辑 · 跟随原视频' : `${plan.aspectRatio} · ${plan.resolution} · ${plan.duration} 秒`} · {plan.count} 条</span>
       {plan.error && <span className="agent-plan-error">{plan.error}</span>}
       {!props.agentOnly && plan.nodeId && <span className="agent-plan-locate"><Focus size={14} />定位画布</span>}
-    </button>
+    </button>{plan.nodeId && plan.status !== 'completed' && plan.status !== 'cancelled' && <VideoTaskWaitNotice {...props.getVideoTaskWait?.(plan.nodeId)}/>}</div>
     const displayedContextReferences = plan.contextReferences?.length
       ? plan.contextReferences
       : (plan.references ?? []).map((reference) => ({ ...reference, kind: reference.kind ?? 'image' as const }))
@@ -1435,6 +1442,7 @@ export function AgentPanel(props: Props) {
       <div className="agent-panel-messages-wrap" hidden={skillAuthoring || Boolean(projectView)}>
         <div className="agent-panel-messages" ref={messagesRef}>
           {!props.messages.length && !attachedSkill && <div className="agent-empty"><span><Sparkles size={19} /></span><strong>今天想创造什么？</strong><p>没想法可以一起找方向，需求清楚就直接开始制作。</p></div>}
+          {attachedSkill && isVideoRecreationSkill(attachedSkill) && <section className="agent-plan-card agent-recreation-skill" aria-label="视频复刻使用引导"><VideoRecreationSkillGuide compact/><p>可在下方写替换要求、添加素材；也可以进入制作台后从画布点选。</p><button type="button" className="agent-plan-confirm" onClick={() => props.onVideoRecreation(getInvocationText(), getEditorReferences())}>开始 / 继续复刻</button></section>}
           {props.messages.map((message) => <Fragment key={message.id}>
             <article className={`agent-message is-${message.role} ${editingMessageId === message.id ? 'is-editing' : ''}`}>
               {Number.isFinite(Date.parse(message.createdAt)) && <time className="agent-message-time" dateTime={message.createdAt} title={new Date(message.createdAt).toLocaleString(getIntlLocale())}>
@@ -1527,6 +1535,7 @@ export function AgentPanel(props: Props) {
             <span>{props.filmReview ? '等你确认后继续' : props.filmRun.label}</span>
             {props.filmRun.mediaNodeId && <button type="button" className="agent-plan-cancel" onClick={() => props.onLocateCanvasNode(props.filmRun!.mediaNodeId!)}>定位当前节点</button>}
             <button type="button" className="agent-plan-cancel" onClick={props.onStopFilm}>停止制作</button>
+            {!props.filmReview && props.filmRun.mediaNodeId && <VideoTaskWaitNotice {...props.getVideoTaskWait?.(props.filmRun.mediaNodeId)}/>}
           </div>}
         </div>
       </div>

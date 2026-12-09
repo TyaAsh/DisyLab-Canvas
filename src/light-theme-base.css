@@ -20,11 +20,13 @@ html[data-color-appearance="light"] {
   --danger: #b93f37;
   --danger-soft: rgba(185,63,55,.08);
   --success: #277449;
-  --edge: rgba(89,109,132,.48);
-  --edge-start: #8799ac;
-  --edge-middle: #647b94;
-  --edge-end: #8195ab;
-  --edge-flow: #456a91;
+  --edge: rgba(120,120,120,.48);
+  --edge-start: #969696;
+  --edge-middle: #787878;
+  --edge-end: #909090;
+  --edge-flow: #494949;
+  --edge-focus: #6b6b6b;
+  --edge-focus-glow: #909090;
   --minimap-mask: rgba(238,241,245,.68);
   --minimap-node: #92a4b7;
   --minimap-bg: #f6f8fb;
@@ -52,7 +54,7 @@ html[data-color-appearance="light"] :is(input,textarea)::placeholder { color: #6
 html[data-color-appearance="light"] .disy-node { background:#f8fafc; border-color:var(--line); box-shadow:0 9px 28px rgba(34,49,68,.08); }
 html[data-color-appearance="light"] .disy-node:hover { border-color:rgba(60,93,130,.29); }
 html[data-color-appearance="light"] .disy-node.is-selected { border-color:var(--accent-border); box-shadow:0 10px 32px rgba(34,49,68,.1),0 0 0 1px var(--accent-soft); }
-html[data-color-appearance="light"] .react-flow__edge.selected .react-flow__edge-path { filter:drop-shadow(0 0 3px rgba(82,121,162,.22)); }
+html[data-color-appearance="light"] .react-flow__edge.selected .react-flow__edge-path { filter:drop-shadow(0 0 2px rgba(90,90,90,.12)); }
 html[data-color-appearance="light"] .welcome-model-badge { color:#315f8d; }
 html[data-color-appearance="light"] .welcome-model-badge:is(.is-image,.is-video) { color:#8a651f; background:rgba(159,115,35,.12); }
 html[data-color-appearance="light"] .agent-model-brand { color:color-mix(in srgb,var(--model-brand-color) 48%,#152235) !important; }
