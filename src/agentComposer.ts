@@ -28,7 +28,7 @@ export function videoGenerationModes(rules: ModeRules, allowOmni = true, editing
     return allowOmni && !rules.exclusiveVideo
   })
 }
-export type ComposerParameterOptions = { ratios: Choice[]; resolutions: Choice[]; qualities?: Choice[]; outputs?: readonly import('./imageApi').ImageOutput[]; durations?: Choice[]; modes?: Array<Choice & { detail?: string }>; editing?: VideoEditingOptions }
+export type ComposerParameterOptions = { baseUrl?:string;modelId?:string;ratios: Choice[]; resolutions: Choice[]; qualities?: Choice[]; outputs?: readonly import('./imageApi').ImageOutput[]; durations?: Choice[]; modes?: Array<Choice & { detail?: string }>; editing?: VideoEditingOptions; audio?: {modelKey:string;limit?:number;detail:string} }
 
 export const AGENT_VIDEO_WORKFLOWS = [
   { value: 'generate', label: '参考图/视频', detail: '可直接用文字生成，也可添加图片或视频参考主体、风格和运镜；这会生成新片。只有首帧能力的模型会将单张图片作为开头。' },
@@ -40,6 +40,7 @@ export function composerVideoMode(settings: AgentGenerationSettings, options: Co
   const workflow = settings.videoWorkflow ?? (settings.generationMode === 'edit' ? 'edit' : settings.generationMode === 'frames' ? 'frames' : 'generate')
   if (workflow === 'edit' || workflow === 'frames') return workflow
   const supports = (mode: string) => options.modes?.some(option => option.value === mode)
+  if (settings.referenceAudioLinks?.trim()) return 'omni'
   if (videos) return 'omni'
   if (!images) return 'text'
   if (supports('omni')) return 'omni'
@@ -51,7 +52,10 @@ export function composerVideoInputIssue(settings: AgentGenerationSettings, optio
   const mode = composerVideoMode(settings, options, images, videos)
   if (mode === 'edit' && !options.editing?.supported) return options.editing?.detail ?? '当前模型尚未接通视频编辑，请更换模型。'
   if (mode === 'frames' && !options.modes?.some(option => option.value === 'frames')) return '当前模型不支持首尾帧，请更换模型或选择「参考图/视频」。'
-  const missing = composerVideoReferenceIssue(mode, images, videos)
+  const hasAudio=Boolean(settings.referenceAudioLinks?.trim())
+  if(hasAudio&&!options.audio)return '当前模型不支持参考音频，请移除音频或切换模型。'
+  if(hasAudio&&mode==='frames')return '首尾帧不接收参考音频，请清除音频或改用参考生成。'
+  const missing = mode==='omni'&&hasAudio ? undefined : composerVideoReferenceIssue(mode, images, videos)
   if (missing) return missing
   if (mode === 'edit' && images > (options.editing?.maxImages ?? 0)) return options.editing?.maxImages ? `当前编辑模型最多接收 ${options.editing.maxImages} 张辅助图片。` : '当前编辑模型只接受原视频，请移除辅助图片。'
   if (!options.modes?.some(option => option.value === mode)) return videos ? '当前模型不能参考视频生成新片，请选择「视频编辑」或更换模型。' : images ? '当前模型不支持这组图片，请调整素材或更换模型。' : '当前模型需要参考素材，请添加图片或视频。'
@@ -68,7 +72,7 @@ export function normalizeComposerSettings(kind: 'image' | 'video', draft: Partia
   }
   return kind === 'image'
     ? { ...common, detail: choose(options.qualities ?? [], draft.detail, 'medium'), ...(draft.output && options.outputs?.includes(draft.output) ? { output: draft.output } : {}) }
-    : { ...common, duration: Number(choose(options.durations ?? [], draft.duration === undefined ? undefined : String(draft.duration), '5')) || undefined,
+    : { ...common, ...(draft.referenceAudioLinks!==undefined?{referenceAudioLinks:draft.referenceAudioLinks}:{}), duration: Number(choose(options.durations ?? [], draft.duration === undefined ? undefined : String(draft.duration), '5')) || undefined,
       videoWorkflow: draft.videoWorkflow ?? (draft.generationMode === 'edit' ? 'edit' : draft.generationMode === 'frames' ? 'frames' : 'generate'),
       ...(draft.generationMode && options.modes?.some(option => option.value === draft.generationMode) ? { generationMode: draft.generationMode } : {}) }
 }

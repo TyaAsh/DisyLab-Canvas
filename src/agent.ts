@@ -70,7 +70,7 @@ export type AgentTurnOptions = {
   generation?: AgentGenerationSettings
 }
 
-export type AgentGenerationSettings = Pick<AgentMediaSpecs, 'aspectRatio' | 'resolution' | 'detail' | 'duration' | 'count' | 'generationMode'> & { kind: 'image' | 'video'; output?: import('./imageApi').ImageOutput; videoWorkflow?: 'generate' | 'edit' | 'frames' }
+export type AgentGenerationSettings = Pick<AgentMediaSpecs, 'aspectRatio' | 'resolution' | 'detail' | 'duration' | 'count' | 'generationMode'> & { kind: 'image' | 'video'; output?: import('./imageApi').ImageOutput; videoWorkflow?: 'generate' | 'edit' | 'frames'; referenceAudioLinks?: string }
 
 /** Visible composer settings take precedence over model proposals and text defaults. */
 export function agentTurnMediaSpecs(requests: readonly string[], kind: 'image' | 'video', settings?: AgentGenerationSettings): AgentMediaSpecs {
@@ -203,6 +203,7 @@ export type AgentCanvasContextSnapshot = {
 }
 
 export type AgentVideoPlan = {
+  referenceAudioLinks?: string
   id: string
   mediaKind: 'video'
   status: 'ready' | 'running' | 'completed' | 'failed' | 'cancelled'

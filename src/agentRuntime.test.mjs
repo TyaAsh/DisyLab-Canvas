@@ -427,7 +427,7 @@ test('every official film Skill waits for approved first frames before requestin
     if (skill.slug === 'cartoon-ad') Object.assign(values, { logo: 'tya', duration: 30, multiscene: true })
     const profile = { ratios: ['16:9'], minSeconds: 3, maxSeconds: 15, resolution: '720p', resolutions: ['480p', '720p'], requiresPublicImage: false }
     await generateFilmClips({
-      skill, values, subject: '示例短片', ratio: '16:9', duration: values.duration, mapStoryboardPanels: true,
+      skill, values, subject: '示例短片', ratio: '16:9', duration: values.duration, mapStoryboardPanels: true, wholeCartoon: false,
       profile,
       references: ['https://mock.invalid/original.png'], signal: new AbortController().signal,
       image: { image: async ({ aspectRatio, referenceImages }) => {
@@ -473,7 +473,7 @@ test('every official film Skill waits for approved first frames before requestin
       },
     })
     assert.ok(videoFrames.length, skill.slug)
-    assert.deepEqual(filmRequestCounts(skill, values.duration, profile, values), { images: imageUrls.length, videos: videoFrames.length }, skill.slug)
+    assert.deepEqual(filmRequestCounts(skill, values.duration, profile, values, false), { images: imageUrls.length, videos: videoFrames.length }, skill.slug)
     assert.deepEqual(videoFrames, imageUrls.slice(-videoFrames.length), skill.slug)
     if (skill.slug === 'cartoon-ad') {
       assert.deepEqual([...imagesOnCanvas.values()].slice(0, 4).map(({ title }) => title), ['角色立绘', '独立产品道具', '角色关联道具', '场景道具'])
@@ -481,6 +481,69 @@ test('every official film Skill waits for approved first frames before requestin
       assert.ok([...imagesOnCanvas.values()].some(({ title }) => title === '品牌落版图'))
     }
   }
+})
+
+test('new cartoon ads approve consistent previews, then generate one whole video from shared identities and resume without paying again', async () => {
+  const fakeMedia = asModule(`
+    export const generateRemoteImages = (settings, options) => settings.image(options)
+    export const generateRemoteVideo = (settings, options) => settings.video(options)
+    export const publicImageSourceUrl = url => url
+    export const readImageSourceBlob = async () => new Blob(['image'])
+    export const getGrsaiVideoCapabilities = () => undefined
+    export const hfsyVideoLimits = () => undefined
+    export const isHfsyNativeSeedance = () => false
+    export const seedanceVideoDefaults = () => undefined
+    export const resolveProviderLabel = () => 'HFSY'
+  `)
+  const production = await import(asModule((await compileModule('./skills/filmProduction.ts'))
+    .replace("'../imageApi'", JSON.stringify(fakeMedia))
+    .replace("'./manifests/official/film'", JSON.stringify(filmManifestModule))
+    .replace("'./guides'", JSON.stringify(asModule(await compileModule('./skills/guides.ts'))))))
+  const skill = OFFICIAL_FILM_SKILLS.find(s => s.slug === 'cartoon-ad')
+  const profile = { ratios: ['16:9'], minSeconds: 5, maxSeconds: 30, maxImages: 8, resolution: '720p', resolutions: ['720p'], requiresPublicImage: false }
+  const values = { logo: 'Disy', character: '多角色', characterCount: 2, duration: 15 }
+  let images = 0, videos = 0, approved = false, revised = false, reviewIndex = 0
+  const imageTasks = new Map(), media = new Map(), answers = [], requests = []
+  const key = value => JSON.stringify([value.kind, value.index, value.attempt ?? 0, value.prompt, value.model])
+  const options = {
+    skill, values, subject: '两个原创猫猫人一起经营咖啡店', ratio: '16:9', duration: 15, mapStoryboardPanels: true, profile,
+    references: ['https://fixture/user.png'], signal: new AbortController().signal,
+    image: { model: 'image', image: async () => [{ url: `https://fixture/image-${images++}.png` }] },
+    video: { model: 'video', video: async request => {
+      assert.equal(approved, true)
+      assert.equal(request.seconds, 15)
+      assert.equal(request.referenceImages.length, 6, 'all two identities, product, prop, environment and user image stay bound')
+      for (const url of request.referenceImages) assert.ok(url === 'https://fixture/user.png' || /^https:\/\/fixture\/image-[0-4]\.png$/.test(url), 'review boards/frames must never become interpolation inputs')
+      assert.match(request.prompt, /手臂握住杯柄/)
+      assert.match(request.prompt, /运动轴线|连续轨迹/)
+      requests.push(request); videos++
+      return { blob: new Blob(['whole video']) }
+    } },
+    onProgress() {}, onLog() {},
+    async onImageStart(task) { imageTasks.set(task.index, task) },
+    async onVideoStart(indices) { assert.ok(indices.every(i => imageTasks.get(i).stage === 'anchor')) },
+    async onMedia(value) { media.set(key(value), { ...value, mediaId: `saved-${value.index}`, fileName: 'saved', url: value.sourceUrl }) },
+    async restoreMedia(value) { return media.get(key(value)) },
+    async review(stage) {
+      const previous = answers[reviewIndex++]
+      if (previous) { if (stage.title === '完整视频生成确认') approved = true; return previous }
+      let answer = { action: 'continue', notes: '' }
+      if (stage.title === '分镜关键帧' && !revised) { revised = true; answer = { action: 'revise', notes: '手臂握住杯柄，不改变人物衣服和机位' } }
+      if (stage.title === '完整视频生成确认') { assert.equal(videos, 0); assert.match(stage.summary, /一次生成 1 条完整视频/); approved = true }
+      answers.push(answer); return answer
+    },
+  }
+  const clips = await production.generateFilmClips(options)
+  assert.equal(clips.length, 1); assert.equal(clips[0].duration, 15); assert.equal(videos, 1)
+  assert.equal(production.filmRequestCounts(skill, 15, profile, values).videos, 1)
+  const imageCount = images
+  reviewIndex = 0; revised = false; approved = false
+  await production.generateFilmClips(options)
+  assert.equal(images, imageCount); assert.equal(videos, 1, 'restored complete task must not submit again')
+  await assert.rejects(production.generateFilmClips({ ...options, duration: 45 }), /一次生成支持/)
+  await assert.rejects(production.generateFilmClips({ ...options, profile: { ...profile, maxImages: 5 } }), /全部角色/)
+  assert.equal(images, imageCount, 'unsupported duration and reference capacity fail before paid images')
+  assert.equal(production.filmWholeDurationIssue({ ...profile, durations: [5, 10] }, 15)?.includes('5、10'), true)
 })
 
 test('SKILL.md imports YAML and preserves Markdown instructions as literal text', async () => {

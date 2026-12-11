@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ChevronRight, Copy, Film, Focus, Folder, FolderOpen, GripVertical, Group, Image, Layers3, PanelLeft, Pencil, Search, Trash2, Type, Ungroup, X } from 'lucide-react'
+import { ChevronRight, Volume2, Copy, Film, Focus, Folder, FolderOpen, GripVertical, Group, Image, Layers3, PanelLeft, Pencil, Search, Trash2, Type, Ungroup, X } from 'lucide-react'
 import './canvas-layers.css'
 import { canvasLayerChildren, type CanvasLayerMove } from './canvasLayers'
 import { VideoReferenceThumbnail } from './VideoReferenceThumbnail'
@@ -9,7 +9,7 @@ export type CanvasLayer = {
   id: string
   parentId?: string
   name: string
-  kind: 'group' | 'text' | 'image' | 'upload' | 'video'
+  kind: 'group' | 'text' | 'image' | 'upload' | 'video' | 'audio'
   thumbnail?: string
   videoUrl?: string
   videoMediaId?: string
@@ -375,7 +375,7 @@ export function CanvasLayersPanel({
         suppressLayerClick.current = false
       }}>
       {rows.map(({ layer, depth, hasChildren, open }) => {
-        const Icon = layer.kind === 'group' ? open ? FolderOpen : Folder : layer.kind === 'text' ? Type : layer.kind === 'video' ? Film : Image
+        const Icon = layer.kind === 'group' ? open ? FolderOpen : Folder : layer.kind === 'text' ? Type : layer.kind === 'audio' ? Volume2 : layer.kind === 'video' ? Film : Image
         return <div key={layer.id} className={`canvas-layer-row ${displayedSelection.has(layer.id) ? 'is-selected' : ''} ${draggedId === layer.id ? 'is-dragging' : ''}`}
           data-drop={drop?.targetId === layer.id ? drop.placement : undefined}
           style={{ '--layer-indent': `${Math.min(depth, 8) * 15}px` } as CSSProperties}

@@ -1,5 +1,5 @@
 import { isRetiredProvider } from './providerCatalogSync'
-import { isRemovedModel } from './modelCatalog'
+import { isRemovedModel, readModelMetadata, type ModelMetadata } from './modelCatalog'
 /*!
  * Copyright (c) 2026 DisyLab. All rights reserved.
  * Proprietary source-available software under LicenseRef-DisyLab-Proprietary.
@@ -28,6 +28,8 @@ export type ApiModelConfig = {
   capability: ModelCapability
   enabled: boolean
   manuallyEnabled?: boolean
+  metadata?: ModelMetadata
+  audioProtocol?: 'seed'|'speech'|'minimax'|'task'
 }
 
 export type ApiConnection = {
@@ -140,6 +142,8 @@ function readApiSettings(): ApiSettings {
                   capability,
                   enabled: model.enabled !== false,
                   manuallyEnabled: typeof model.manuallyEnabled === 'boolean' ? model.manuallyEnabled : undefined,
+                  metadata: readModelMetadata(model.metadata),
+                  ...(['seed','speech','minimax','task'].includes(String(model.audioProtocol))?{audioProtocol:model.audioProtocol as ApiModelConfig['audioProtocol']}:{}),
                 }]
               })
             : [],

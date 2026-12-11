@@ -11,10 +11,16 @@ test('default selects latest standard GPT independent of catalog ordering', () =
   assert.equal(rankTextModels(models(['gpt-5.9', 'gpt-5.10']))[0].id, 'gpt-5.10')
 })
 test('auto checks only mainstream representatives; excludes image/audio and experimental specialists', () => {
-  assert.deepEqual([...mainstreamTextModelIds(models(['gpt-image-2','gpt-4o','gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','claude-sonnet-4-6','deepseek-chat','deepseek-reasoner','gemini-3']))], ['gpt-6.2-sol','claude-sonnet-5-5','deepseek-chat'])
+  assert.deepEqual([...mainstreamTextModelIds(models(['gpt-image-2','gpt-4o','gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','claude-sonnet-4-6','deepseek-chat','deepseek-reasoner','gemini-3']))], ['gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','deepseek-chat','deepseek-reasoner'])
 })
 test('optimization ranking prefers latest standard Claude; no hardcoded version IDs', () => {
   assert.equal(rankTextModels(models(['gpt-9', 'claude-sonnet-4-6','claude-sonnet-5-5','claude-haiku-5-5']), 'claude')[0].id, 'claude-sonnet-5-5')
+})
+
+test('defaults pick current versions per product line and avoid dated duplicate snapshots', () => {
+  const ids=['claude-fable-5','claude-fable-5-1','claude-fable-5-2','claude-sonnet-5','claude-sonnet-5-5','claude-opus-5','claude-opus-5-5','claude-haiku-5-5','deepseek-v4-pro','deepseek-v4.1-flash','deepseek-v3.2-flash','gpt-5.5','gpt-6.1-sol','gpt-6.2-sol','gpt-6-astra','gpt-6.2-astra','gpt-6.2-sol-20261201','gpt-image-2.6','gpt-6.2-codex']
+  const result=[...mainstreamTextModelIds(models(ids))]
+  assert.deepEqual(result,['claude-fable-5-2','claude-sonnet-5-5','claude-opus-5-5','claude-haiku-5-5','deepseek-v4-pro','deepseek-v4.1-flash','gpt-6.2-sol','gpt-6.2-astra'])
 })
 test('failure never invokes another model without confirmation', async () => {
   const attempted = []

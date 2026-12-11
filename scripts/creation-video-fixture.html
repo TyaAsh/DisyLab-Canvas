@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>DisyLab 本地视频验收素材</title>
+<h1>本地视频验收素材</h1><p>生成两秒测试画面，仅在本机制作，不请求外部服务。</p>
+<button id="make">生成测试视频并下载</button><p id="status"></p><canvas width="320" height="180"></canvas>
+<script>
+document.querySelector('#make').onclick = async () => {
+  const button = document.querySelector('#make'), status = document.querySelector('#status'), canvas = document.querySelector('canvas')
+  button.disabled = true
+  const type = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(value => MediaRecorder.isTypeSupported(value))
+  if (!type) { status.textContent = '此浏览器没有可用的视频编码器'; button.disabled = false; return }
+  const stream = canvas.captureStream(24), recorder = new MediaRecorder(stream, { mimeType: type }), chunks = []
+  const ctx = canvas.getContext('2d')
+  let frame = 0
+  const draw = () => { ctx.fillStyle = '#163145'; ctx.fillRect(0,0,320,180); ctx.fillStyle = '#7fbed3'; ctx.fillRect((frame++ * 3) % 280,55,40,70); ctx.fillStyle = 'white'; ctx.font = '18px sans-serif'; ctx.fillText('DisyLab local acceptance',20,30) }
+  draw()
+  recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+  recorder.onstop = async () => {
+    clearInterval(timer); stream.getTracks().forEach(track => track.stop())
+    const blob = new Blob(chunks, { type: type.split(';')[0] }), url = URL.createObjectURL(blob), link = document.createElement('a')
+    link.href = url; link.download = 'disylab-acceptance-clip.' + (type.includes('webm') ? 'webm' : 'mp4'); link.click()
+    try { const response = await fetch('/fixture-clip', { method: 'POST', body: blob }); if (!response.ok) throw new Error(); status.textContent = '两秒本地测试视频已保存到工作区 .local/acceptance-clip.webm' } catch { status.textContent = '素材已生成，但本地保存失败' }
+    button.disabled = false
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+  recorder.start(); const timer = setInterval(draw, 1000/24); status.textContent = '正在本地生成…'; setTimeout(() => recorder.stop(), 2000)
+}
+</script>

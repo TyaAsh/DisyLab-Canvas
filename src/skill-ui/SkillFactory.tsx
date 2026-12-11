@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, CircleHelp, Copy, FileText, FileUp, Film, FolderUp, Image, LayoutGrid, MessageCircle, Pencil, Play, Plus, Route, Search, Settings2, Sparkles, Star, Trash2, Type, X, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, CircleHelp, Copy, FileText, FileUp, Film, FolderUp, Image, LayoutGrid, MessageCircle, Pencil, Plus, Route, Search, Settings2, Sparkles, Star, Trash2, Type, X, Zap } from 'lucide-react'
 import { listSkills, officialSkills } from '../skills/registry'
 import { importSkillFile, isSkillImportFile } from '../skills/importExport'
 import { deleteUserSkillManifest, saveUserSkillManifest, subscribeToSkillDeletion } from '../skills/storage'
@@ -8,7 +8,9 @@ import { categoryContainsSkill, defaultSkillCategories, loadSkillCategories, mak
 import { skillKey, type SkillKind, type SkillManifest } from '../skills/types'
 import { getFilmSkillShowcase } from '../skills/manifests/official/film'
 import { toggleSkillFavorite, useSkillFavorites } from './useSkillFavorites'
-import { skillOpening } from '../skills/conversation'
+import { getSkillGuide } from '../skills/guides'
+import { isVideoRecreationSkill } from '../skills/manifests/official/videoRecreation'
+import { VideoRecreationSkillGuide } from './VideoRecreationSkillGuide'
 
 type Props = { open: boolean; initialView?: 'browse' | 'manage'; initialSkillSlug?: string; onClose: () => void; onLaunch: (skill: SkillManifest) => void }
 type FactoryView = 'browse' | 'favorites' | 'mine' | 'manage' | 'categories' | 'guide'
@@ -17,7 +19,7 @@ const libraryTabs = [
   { id: 'favorites', label: '收藏' },
   { id: 'mine', label: '我的' },
 ] as const
-const builtInCovers = new Set(['cinematic-lighting-grade', 'copy-polish', 'structured-summary', 'creative-brief', 'story-outline', 'tone-rewrite', 'visual-prompt-architect'])
+const builtInCovers = new Set(['video-recreation', 'cinematic-lighting-grade', 'copy-polish', 'structured-summary', 'creative-brief', 'story-outline', 'tone-rewrite', 'visual-prompt-architect'])
 const exampleMarkdown = `---
 name: creative-brief
 description: 将零散的创意整理成可执行的项目需求。
@@ -269,8 +271,8 @@ function Browse({ skills, favorites, view, searching, onShowcase, onLaunch }: {
         <footer>
           <small>{showcase ? '成片制作' : kindLabel(skill.kind)}</small>
           <div className="skill-card-footer-actions">
-            {showcase && <button type="button" className="skill-card-launch" onClick={() => onShowcase(key)}><Play size={13} />预览</button>}
-            <button type="button" className="skill-card-launch is-primary" onClick={() => onLaunch(skill)}>开始对话<ArrowUpRight size={14} /></button>
+            {(showcase || isVideoRecreationSkill(skill)) && <button type="button" className="skill-card-launch" onClick={() => onShowcase(key)}><CircleHelp size={13} />如何使用</button>}
+            <button type="button" className="skill-card-launch is-primary" onClick={() => onLaunch(skill)}>{isVideoRecreationSkill(skill) ? '开始复刻' : '开始对话'}<ArrowUpRight size={14} /></button>
           </div>
         </footer>
       </div>
@@ -286,9 +288,8 @@ function FilmSkillDetail({ skill, showcase, favorite, onBack, onClose, onLaunch 
   onClose: () => void
   onLaunch: () => void
 }) {
-  const [videoFailed, setVideoFailed] = useState(false)
   const cover = `${import.meta.env.BASE_URL}skill-covers/${skill.slug}.webp`
-  const videoUrl = showcase?.referenceVideo && import.meta.env.BASE_URL + showcase.referenceVideo
+  const guide = getSkillGuide(skill)
   return <>
     <header className="skill-detail-bar">
       <button className="skill-detail-back" type="button" autoFocus onClick={onBack}><ArrowLeft size={16} />返回技能库</button>
@@ -299,21 +300,11 @@ function FilmSkillDetail({ skill, showcase, favorite, onBack, onClose, onLaunch 
         <div><h2>{skill.name}</h2><p>{showcase ? 'DisyLab 原创 · 通用视频 Skill' : kindLabel(skill.kind)}</p></div>
         <div className="skill-detail-actions">
           <button type="button" className="skill-card-favorite" aria-pressed={favorite} aria-label={favorite ? '取消收藏' : '收藏 Skill'} onClick={() => toggleSkillFavorite(skillKey(skill))}><Star size={17} /></button>
-          <button type="button" className="skill-detail-launch" onClick={onLaunch}>开始对话<ArrowUpRight size={16} /></button>
+          <button type="button" className="skill-detail-launch" onClick={onLaunch}>{isVideoRecreationSkill(skill) ? '开始复刻' : '开始对话'}<ArrowUpRight size={16} /></button>
         </div>
       </div>
-      {showcase && <figure className="skill-detail-preview">
-        {videoUrl && !videoFailed
-          ? <video controls playsInline preload="metadata" src={videoUrl} poster={cover} aria-label="参考成片" onError={() => setVideoFailed(true)} />
-          : <img className="skill-detail-cover" src={cover} alt="" />}
-        <figcaption>
-          <span>{videoFailed ? '参考成片加载失败。' : videoUrl ? 'DisyLab 参考成片' : '技能封面'}</span>
-        </figcaption>
-      </figure>}
-      <section className="skill-detail-description">
-        <h3>可以这样开聊</h3>
-        <p>{skillOpening(skill)}</p>
-      </section>
+      <figure className="skill-detail-preview"><img className="skill-detail-cover" src={cover} alt=""/></figure>
+      {isVideoRecreationSkill(skill) ? <section className="skill-detail-description"><VideoRecreationSkillGuide/></section> : <section className="skill-detail-description recreation-skill-guide"><h3>如何使用</h3><p>{guide.intro}</p><h4>需要准备</h4><ul>{guide.inputs.map(([label,description])=><li key={label}><b>{label}</b><span>{description}</span></li>)}</ul><h4>操作步骤</h4><ol>{guide.steps.map(([title,description])=><li key={title}><b>{title}</b><span>{description}</span></li>)}</ol><p>例如：{guide.example}</p><small>{guide.rules.join(' ')}</small></section>}
     </main>
   </>
 }

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
-import { Download, Eye, Link2, LoaderCircle, Pause, Play, Plus, Trash2, Upload } from 'lucide-react'
+import { Download, Eye, LoaderCircle, Pause, Play, Plus, Trash2, Upload } from 'lucide-react'
 import { ToolboxDropZone } from './ToolboxDropZone'
-import { WatermarkLinkInput } from './WatermarkLinkInput'
 import { mediaKind, type MediaKind } from './sharedMedia'
-import { drawWatermarkFrame, exportWatermarkImage, exportWatermarkVideo, sampleWatermarkFrame, suggestWatermarkRegion, type WatermarkRegion } from './videoWatermark'
+import { drawWatermarkFrame, exportWatermarkImage, exportWatermarkVideo, type WatermarkRegion } from './videoWatermark'
 
 export const WATERMARK_VIDEO_ACCEPT = '.mp4,.mov,.webm,.m4v,.mkv,.avi,.ogv,video/*'
 export const WATERMARK_IMAGE_ACCEPT = '.jpg,.jpeg,.png,.webp,.avif,.bmp,image/jpeg,image/png,image/webp,image/avif,image/bmp'
@@ -17,7 +16,7 @@ const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, v
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 
 export function WatermarkTool({ initialKind, onKindChange }: { initialKind: MediaKind; onKindChange: (kind: MediaKind) => void }) {
-  const [source, setSource] = useState<{ url: string; name: string; kind: MediaKind; fromLink: boolean } | null>(null)
+  const [source, setSource] = useState<{ url: string; name: string; kind: MediaKind } | null>(null)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [duration, setDuration] = useState(0)
   const [time, setTime] = useState(0)
@@ -28,8 +27,6 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
   const [preview, setPreview] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [status, setStatus] = useState('')
-  const [showLink, setShowLink] = useState(false)
-  const [detecting, setDetecting] = useState(false)
   const [result, setResult] = useState<{ url: string; name: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -40,7 +37,7 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
   const kind = source?.kind ?? initialKind
   const noun = kind === 'image' ? '图片' : '视频'
   const busy = progress !== null
-  const locked = busy || detecting
+  const locked = busy
 
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => () => { if (source) URL.revokeObjectURL(source.url) }, [source])
@@ -75,16 +72,15 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
     }
   }, [preview, size, regions, source])
 
-  const chooseFile = (file: File | undefined, fromLink = false) => {
+  const chooseFile = (file: File | undefined) => {
     if (!file || locked) return
     const picked = mediaKind(file.type) ?? (/\.(mp4|mov|webm|m4v|mkv|avi|ogv)$/i.test(file.name) ? 'video' : /\.(jpe?g|png|webp|avif|bmp)$/i.test(file.name) ? 'image' : undefined)
-    if (!picked || (!fromLink && picked !== kind)) {
+    if (!picked || picked !== kind) {
       setStatus(`请选择${noun}文件`)
       return
     }
-    setSource({ url: URL.createObjectURL(file), name: file.name, kind: picked, fromLink })
+    setSource({ url: URL.createObjectURL(file), name: file.name, kind: picked })
     onKindChange(picked)
-    setShowLink(false)
     setSize(null)
     setDuration(0)
     setTime(0)
@@ -187,55 +183,6 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
     }
   }
 
-  useEffect(() => {
-    if (!source?.fromLink || !size) return
-    let cancelled = false
-    const task = new AbortController()
-    setDetecting(true)
-    const detect = async () => {
-      try {
-        const player = video.current
-        const still = image.current
-        const sample = (element: CanvasImageSource) => sampleWatermarkFrame(element, size.width, size.height)
-        const waitForFrame = (element: HTMLVideoElement, event: 'loadeddata' | 'seeked') => new Promise<void>((resolve, reject) => {
-          const done = () => { cleanup(); resolve() }
-          const abort = () => { cleanup(); reject(task.signal.reason) }
-          const timeout = window.setTimeout(() => { cleanup(); reject(new Error('读取预览超时')) }, 4500)
-          const cleanup = () => { clearTimeout(timeout); element.removeEventListener(event, done); task.signal.removeEventListener('abort', abort) }
-          element.addEventListener(event, done, { once: true })
-          task.signal.addEventListener('abort', abort, { once: true })
-        })
-        const frames = []
-        if (still) frames.push(sample(still))
-        else if (player) {
-          if (player.readyState < 2) await waitForFrame(player, 'loadeddata')
-          frames.push(sample(player))
-          if (Number.isFinite(player.duration) && player.duration > .35) {
-            const seek = waitForFrame(player, 'seeked')
-            player.currentTime = player.duration * .55
-            await seek
-            frames.push(sample(player))
-            player.currentTime = 0
-          }
-        }
-        if (cancelled) return
-        const suggestion = suggestWatermarkRegion(frames)
-        if (!suggestion) { setStatus('已读取文件，未识别到明确的固定水印。可直接下载原素材，或手动框选修补。'); return }
-        const id = crypto.randomUUID()
-        setRegions([{ ...suggestion, id }])
-        setSelected(id)
-        setPreview(true)
-        setStatus('已框出疑似固定水印，下载前可以先看预览，或返回编辑调整。')
-        void run([suggestion])
-      } catch {
-        if (!cancelled) setStatus('无法自动识别水印，可以在画面上手动框选。')
-      } finally { if (!cancelled) setDetecting(false) }
-    }
-    void detect()
-    return () => { cancelled = true; task.abort() }
-  // Detect once per linked source, after its dimensions become available.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, size])
   const boundsStyle = (region: WatermarkRegion): CSSProperties => ({
     left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%`,
   })
@@ -245,14 +192,11 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
       onChange={(event) => { chooseFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
     {!source ? <>
       <ToolboxDropZone detail={`选择一${kind === 'image' ? '张图片' : '个视频'}，框出位置固定的水印`} onPick={() => input.current?.click()} onDrop={(files) => chooseFile(files[0])} />
-      <WatermarkLinkInput disabled={locked} onLoad={(file) => chooseFile(file, true)} />
     </> : <>
       <div className="watermark-file">
         <strong title={source.name}>{source.name}</strong>
-        <div><button type="button" disabled={locked} aria-expanded={showLink} onClick={() => setShowLink(!showLink)}><Link2 size={14} />从链接导入</button>
-        <button type="button" disabled={locked} onClick={() => input.current?.click()}><Upload size={14} />更换{noun}</button></div>
+        <div>        <button type="button" disabled={locked} onClick={() => input.current?.click()}><Upload size={14} />更换{noun}</button></div>
       </div>
-      {showLink && <WatermarkLinkInput disabled={locked} onLoad={(file) => chooseFile(file, true)} />}
       <div className="watermark-stage" data-ready={Boolean(size)} data-preview={preview}
         style={{ '--video-ratio': size ? size.width / size.height : 16 / 9 } as CSSProperties}
         onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finishPointer}
@@ -309,9 +253,9 @@ export function WatermarkTool({ initialKind, onKindChange }: { initialKind: Medi
         </div>
         <div className="watermark-export">
           <small>适合固定角标或 Logo · {kind === 'video' ? '保留原声' : '保留原图尺寸'}</small>
-          {detecting ? <div role="status"><LoaderCircle className="is-spinning" size={15} />正在识别水印</div> : busy ? <div role="status"><LoaderCircle className="is-spinning" size={15} /> 正在处理 {progress}%
+          {busy ? <div role="status"><LoaderCircle className="is-spinning" size={15} /> 正在处理 {progress}%
             <button type="button" onClick={() => { controller.current?.abort(); setStatus('已取消处理') }}>取消</button>
-          </div> : <div>{source.fromLink && !regions.length && <a className="watermark-original" href={source.url} download={source.name}>下载原素材</a>}
+          </div> : <div>
             <button className="watermark-primary" type="button" disabled={!regions.length} onClick={() => { setStatus(''); void run(regions) }}>处理{noun}</button></div>}
         </div>
       </>}

@@ -26,7 +26,9 @@ export function resolveDesktopProviderRequest(input: string | URL, init?: Reques
   let target: URL
   let scopedMediaAuth = false
 
-  if (path === '/apiyi/media') {
+  if (path === '/hfsy-reference-relay') {
+    target = new URL('https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+  } else if (path === '/apiyi/media') {
     target = new URL(url.searchParams.get('url') ?? '')
     if (!/^https?:$/.test(target.protocol) || target.username || target.password) throw new Error('不支持的媒体地址')
     const authorization = headers.get('x-disylab-media-authorization')
@@ -57,7 +59,7 @@ export function resolveDesktopProviderRequest(input: string | URL, init?: Reques
   }
 
   for (const name of Array.from(headers.keys())) {
-    if (name.startsWith('x-disylab-')) headers.delete(name)
+    if (name.startsWith('x-disylab-') && !(path === '/hfsy-reference-relay' && name === 'x-disylab-hfsy-base')) headers.delete(name)
   }
   return { url: target, init: { ...init, headers, ...(scopedMediaAuth ? { maxRedirections: 0 } : {}) } }
 }
