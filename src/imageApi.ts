@@ -12,7 +12,7 @@ import { HFSY_UPLOAD_IMAGE_TYPES, imageMimeFromBytes, videoMimeFromBytes, type M
 import { isDesktopApp, providerFetch, withProviderDeadline } from './providerTransport'
 import type { ApiAuthMode, ModelCapability } from './store'
 import { classifyProviderPayload, extractProviderImages, extractProviderTaskId, extractProviderTaskStatus, providerTaskPollPaths } from './providerLifecycle'
-import { isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog } from './modelCatalog'
+import { hfsyFixedWanMetadata, defaultMediaModelEnabled, isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog, type ModelMetadata } from './modelCatalog'
 import { apiProviderForBase } from './apiProviders'
 import { checkJimengAccount, isJimengCliBase, jimengImageRatios, jimengImageResolutions, listJimengModels, parseJimengJson, readJimengMedia, runJimengCli } from './jimengCli'
 
@@ -34,6 +34,7 @@ export type RemoteModel = {
   id: string
   name: string
   capability: ModelCapability
+  metadata?: ModelMetadata
 }
 
 export type GeneratedImage = {
@@ -58,6 +59,7 @@ export type AudioGenerationOptions = {
 export type VideoGenerationOptions = {
   prompt: string
   seconds: number
+  sourceSeconds?: number
   size: string
   resolution?: '480p' | '720p' | '768p' | '1080p' | '2k' | '4k'
   aspectRatio?: string
@@ -103,7 +105,7 @@ export type TextGenerationOptions = {
 
 export type ImageOutput = 'png' | 'transparent-png' | 'gif' | 'svg'
 export type ImageQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type ImageResolution = 'auto' | '1K' | '1.5K' | '2K' | '4K'
+export type ImageResolution = 'auto' | '1K' | '1.5K' | '2K' | '3K' | '4K' | '8K'
 
 export type ImageGenerationOptions = {
   prompt: string
@@ -132,6 +134,10 @@ const GRSAI_MAX_CONSECUTIVE_POLL_ERRORS = 24
 const GRSAI_MEDIA_HOST = /^file[1-9]\d?\.aitohumanize\.com$/i
 const HFSY_MEDIA_HOST = 'file.hfsyapi.cn'
 const HFSY_R2_IMAGE_HOST = '38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com'
+const HFSY_R2_PUBLIC_IMAGE_HOSTS = new Set([
+  'pub-a98e4d27479c4297afc750e61fd14050.r2.dev',
+  'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev',
+])
 const VISIONARY_POLL_INTERVAL_MS = 3_000
 const VISIONARY_MAX_CONSECUTIVE_POLL_ERRORS = 5
 const VISIONARY_SUCCESS_WITHOUT_URL_RETRIES = 20
@@ -186,7 +192,7 @@ export async function readImageSourceBlob(source: string, signal?: AbortSignal, 
       // Route those known result hosts through the same-origin media relay.
       if (typeof window !== 'undefined' && (
         host === 'aixinai.net' || host.endsWith('.aixinai.net')
-        || host === 'www.qixinai.net' || host === HFSY_MEDIA_HOST || host === HFSY_R2_IMAGE_HOST
+        || host === 'www.qixinai.net' || host === HFSY_MEDIA_HOST || host === HFSY_R2_IMAGE_HOST || HFSY_R2_PUBLIC_IMAGE_HOSTS.has(host)
         || host === 'gptgod.online' || host.endsWith('.gptgod.online')
         || host === 'gptgod.com' || host.endsWith('.gptgod.com')
         || GRSAI_MEDIA_HOST.test(host)
@@ -418,7 +424,7 @@ function normalizedApiBaseUrl(baseUrl: string) {
   return url.toString().replace(/\/$/, '')
 }
 
-function endpoint(baseUrl: string, path: string) {
+export function endpoint(baseUrl: string, path: string) {
   // APIYI's OpenAI-compatible endpoints are not consistently CORS-enabled.
   // Browser builds use the same-origin relay; server-side callers keep the
   // configured provider URL. The relay forwards the original path unchanged.
@@ -551,31 +557,154 @@ const HFSY_IMAGE_SIZES: Record<string, readonly [string, string, string]> = {
   '21:9': ['1344x576', '2016x864', '3696x1584'],
   '3:1': ['1008x336', '2016x672', '3504x1168'],
 }
+// Verified against HFSY /api/docs on 2026-12-09.
+const HFSY_NANO3_SIZES: Record<string, string[]> = {
+  "auto": [
+    "auto",
+    "auto",
+    "auto",
+    "auto"
+  ],
+  "1:1": [
+    "1024x1024",
+    "2048x2048",
+    "2880x2880",
+    "5760x5760"
+  ],
+  "5:4": [
+    "1040x832",
+    "2080x1664",
+    "3200x2560",
+    "6400x5120"
+  ],
+  "9:16": [
+    "720x1280",
+    "1152x2048",
+    "2160x3840",
+    "4320x7680"
+  ],
+  "16:9": [
+    "1280x720",
+    "2048x1152",
+    "3840x2160",
+    "7680x4320"
+  ],
+  "4:3": [
+    "1024x768",
+    "2048x1536",
+    "3264x2448",
+    "6528x4896"
+  ],
+  "3:2": [
+    "1008x672",
+    "2016x1344",
+    "3504x2336",
+    "7008x4672"
+  ],
+  "4:5": [
+    "832x1040",
+    "1664x2080",
+    "2560x3200",
+    "5120x6400"
+  ],
+  "3:4": [
+    "768x1024",
+    "1536x2048",
+    "2448x3264",
+    "4896x6528"
+  ],
+  "2:3": [
+    "672x1008",
+    "1344x2016",
+    "2336x3504",
+    "4672x7008"
+  ],
+  "21:9": [
+    "1344x576",
+    "2016x864",
+    "3696x1584",
+    "7392x3168"
+  ],
+  "8:1": [
+    "1408x176",
+    "2048x256",
+    "3840x480",
+    "7680x960"
+  ],
+  "4:1": [
+    "1280x320",
+    "2048x512",
+    "3840x960",
+    "7680x1920"
+  ],
+  "1:4": [
+    "320x1280",
+    "512x2048",
+    "960x3840",
+    "1920x7680"
+  ],
+  "1:8": [
+    "176x1408",
+    "256x2048",
+    "480x3840",
+    "960x7680"
+  ]
+}
+
 const HFSY_SEEDREAM_SIZES: Record<string, string> = {
   '1:1': '1024x1024', '16:9': '1280x720', '4:3': '1024x768', '4:5': '1024x832',
   '9:16': '720x1280', '2:1': '1024x512', '1.85:1': '1024x554', '2.4:1': '1024x427', '21:9': '1344x576',
 }
 
+// HFSY's fixed Seedream 5.5 tiers have their own pixel tables. In particular,
+// the new 2K tier differs from the legacy unsuffixed model's generic 2K sizes.
+// https://www.hfsyapi.cn/docs/api?model=seedream-5.5-{1.5k,2k,3k}
+const HFSY_SEEDREAM_55_TIERS: Record<string, { resolution: ImageResolution; sizes: Record<string, string> }> = {
+  'seedream-5.5-1.5k': { resolution: '1.5K', sizes: {
+    '1:1': '1536x1536', '16:9': '1920x1080', '21:9': '2268x972',
+    '9:16': '1080x1920', '4:3': '1728x1296', '3:4': '1296x1728',
+  } },
+  'seedream-5.5-2k': { resolution: '2K', sizes: {
+    '1:1': '2048x2048', '16:9': '2560x1440', '21:9': '3024x1296',
+    '9:16': '1440x2560', '4:3': '2304x1728', '3:4': '1728x2304',
+  } },
+  'seedream-5.5-3k': { resolution: '3K', sizes: {
+    '1:1': '2880x2880', '16:9': '3840x2160', '21:9': '4368x1872',
+    '9:16': '2160x3840', '4:3': '3264x2448', '3:4': '2448x3264',
+  } },
+}
+
+function hfsySeedream55Tier(model: string) {
+  const id = model.trim().toLowerCase()
+  return Object.hasOwn(HFSY_SEEDREAM_55_TIERS, id) ? HFSY_SEEDREAM_55_TIERS[id] : undefined
+}
+
+export function isHfsySeedream55Model(baseUrl: string, model: string) {
+  return isHfsyBaseUrl(baseUrl) && (model.trim().toLowerCase() === 'seedream-5.5' || Boolean(hfsySeedream55Tier(model)))
+}
+
 export function getHfsyImageCapabilities(baseUrl: string, modelId: string) {
   if (!isHfsyBaseUrl(baseUrl)) return undefined
   const model = modelId.trim().toLowerCase()
+  if (/^nano-banana-3(?:-8k)?$/.test(model)) return { ratios: Object.keys(HFSY_NANO3_SIZES), resolutions: (model.endsWith('-8k') ? ['1K','2K','4K','8K'] : ['1K','2K','4K']) as readonly ImageResolution[], outputs: ['png'] as ImageOutput[], images: 14, qualities: [] as readonly ImageQuality[], customRatio: false }
   const transparent = /^gpt-image-2\.[56]-(?:flare|sunburst)$/.test(model)
   const standard = /^gpt-image-2(?:\.[56])?$/.test(model)
   const pro = model === 'gpt-image-2pro' || model === 'gpt-image-2pro-4k'
   const gemini = /^(?:gemini-3-pro-image-preview|gemini-3\.1-flash-image-preview|nano-banana-(?:2(?:\.1)?|pro))$/.test(model)
   const seedream = model === 'seedream-5.0-pro'
   const seedream55 = model === 'seedream-5.5'
+  const seedream55Tier = hfsySeedream55Tier(model)
   const midjourney = /^(?:mj_imagine|mj_blend)$/.test(model)
-  if (!transparent && !standard && !pro && !gemini && !seedream && !seedream55 && !midjourney) return undefined
-  const resolutions: readonly ImageResolution[] = standard || seedream ? ['1K'] : seedream55 ? ['2K'] : midjourney ? []
+  if (!transparent && !standard && !pro && !gemini && !seedream && !seedream55 && !seedream55Tier && !midjourney) return undefined
+  const resolutions: readonly ImageResolution[] = seedream55Tier ? [seedream55Tier.resolution] : standard || seedream ? ['1K'] : seedream55 ? ['1K','2K'] : midjourney ? []
     : pro ? (model.endsWith('-4k') ? ['2K', '4K'] : ['2K']) : ['1K', '2K', '4K']
-  const ratios = seedream ? Object.keys(HFSY_SEEDREAM_SIZES)
+  const ratios = seedream55Tier ? Object.keys(seedream55Tier.sizes) : seedream ? Object.keys(HFSY_SEEDREAM_SIZES)
     : seedream55 ? ['1:1', '3:2', '2:3', '9:16', '16:9', '4:3', '3:4', '4:5', '5:4', '21:9', '9:21'] : transparent
     ? ['1:1', '5:4', '9:16', '16:9', '4:3', '3:1', '3:2', '3:4']
     : Object.keys(HFSY_IMAGE_SIZES).filter((ratio) => ratio !== '3:1')
   const outputs: ImageOutput[] = transparent || seedream55 ? ['png', 'transparent-png'] : ['png']
   if (/^gpt-image-2\.6(?:-|$)/.test(model)) outputs.push('gif')
-  const images = transparent ? 16 : standard || seedream55 ? 6 : seedream ? 10
+  const images = transparent ? (/^gpt-image-2\.6/.test(model) ? 9 : 10) : standard || seedream55 || seedream55Tier ? 6 : seedream ? 10
     : /^(?:nano-banana-pro|gemini-3-pro-image-preview|mj_)/.test(model) ? 7 : 4
   return { ratios, resolutions, outputs, images, qualities: [] as readonly ImageQuality[], customRatio: midjourney }
 }
@@ -695,7 +824,7 @@ function providerRelayHeaders(settings: Pick<ApiRequestSettings, 'baseUrl'>, ini
   return headers
 }
 
-function compatibleApiHeaders(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey' | 'authMode'>, init?: HeadersInit) {
+export function compatibleApiHeaders(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey' | 'authMode'>, init?: HeadersInit) {
   const headers = providerRelayHeaders(settings, init)
   const nativeAnthropic = /api\.anthropic\.com/i.test(settings.baseUrl) || /\/messages\/?(?:[?#].*)?$/i.test(settings.baseUrl.trim())
   const authMode = settings.authMode && settings.authMode !== 'auto'
@@ -816,10 +945,13 @@ function videoResultUrl(payload: unknown): string {
   const data = record.data && typeof record.data === 'object' ? record.data as Record<string, unknown> : null
   const output = record.output && typeof record.output === 'object' ? record.output as Record<string, unknown> : null
   const candidates = [
-    record.video_url, record.videoUrl, record.result_url, record.resultUrl, record.url,
-    nested?.video_url, nested?.videoUrl, nested?.result_url, nested?.resultUrl, nested?.url,
-    data?.video_url, data?.videoUrl, data?.result_url, data?.resultUrl, data?.url,
+    // Edit receipts can echo the source at video_url. Explicit result fields
+    // and output containers must win before legacy generic URL fields.
+    record.result_url, record.resultUrl, data?.result_url, data?.resultUrl,
+    nested?.result_url, nested?.resultUrl,
     output?.video_url, output?.videoUrl, output?.result_url, output?.resultUrl, output?.url,
+    record.video_url, record.videoUrl, nested?.video_url, nested?.videoUrl,
+    data?.video_url, data?.videoUrl, data?.url, nested?.url, record.url,
   ]
   return candidates.find((value): value is string => typeof value === 'string' && /^https?:\/\//i.test(value))
     ?? [record.data, record.result, record.result_data, record.output, record.outputs, record.video].flatMap((value) => Array.isArray(value) ? value : [value]).map(videoResultUrl).find(Boolean)
@@ -1052,7 +1184,7 @@ function browserReadableImageResult(source: string, settings: ApiRequestSettings
   if (typeof window !== 'undefined') {
     try {
       const url = new URL(source)
-      if (url.protocol === 'https:' && (url.hostname === 'www.qixinai.net' || url.hostname === HFSY_MEDIA_HOST || url.hostname === HFSY_R2_IMAGE_HOST || GRSAI_MEDIA_HOST.test(url.hostname))) return apiYiGeneratedMediaUrl(source)
+      if (url.protocol === 'https:' && (url.hostname === 'www.qixinai.net' || url.hostname === HFSY_MEDIA_HOST || url.hostname === HFSY_R2_IMAGE_HOST || HFSY_R2_PUBLIC_IMAGE_HOSTS.has(url.hostname) || GRSAI_MEDIA_HOST.test(url.hostname))) return apiYiGeneratedMediaUrl(source)
     } catch { /* data/blob and relative URLs retain their existing handling */ }
   }
   if (typeof window === 'undefined' || !isVisionaryBaseUrl(settings.baseUrl) || !/^https?:\/\//i.test(source)) return source
@@ -1487,6 +1619,8 @@ export function seedanceVideoDefaults(model: string): SeedanceVideoDefaults | un
 }
 
 function apiErrorSummary(status: number, detail = '') {
+  const ratioError = aspectRatioErrorSummary(detail)
+  if (ratioError) return ratioError
   if (/insufficient[_ -]?(?:quota|balance|credit|fund)|余额不足|积分不足|额度(?:不足|用尽)|quota[_ -]exceeded|credit.*(?:exhausted|insufficient)|balance.*(?:insufficient|not enough)/i.test(detail)) return '厂商提示余额或可用额度不足'
   if (status === 402) return '厂商要求付费或充值，请查看具体原因'
   if (status === 400 || status === 422) return '当前模型不接受这组生成参数'
@@ -1497,6 +1631,14 @@ function apiErrorSummary(status: number, detail = '') {
   if (status === 429) return '请求太频繁，或者账号额度不足'
   if (status >= 500) return 'API 服务暂时不可用'
   return 'API 服务拒绝了这次请求'
+}
+
+/** Actual gateway rejections take precedence over published model specifications. */
+export function aspectRatioErrorSummary(detail: string) {
+  if (!/invalid_aspect_ratio|(?:画面比例|画幅|宽高比|aspect[_ ]ratio).{0,40}(?:不支持|not supported|unsupported)|仅支持画面比例/i.test(detail)) return undefined
+  const declared = /(?:仅支持(?:画面)?比例|(?:allowed|supported)(?:\s+aspect\s+ratios?)?\s*[:：])([^}\n]{1,180})/i.exec(detail)?.[1]
+  const ratios = declared?.match(/\d+(?:\.\d+)?\s*[:：]\s*\d+(?:\.\d+)?/g)?.map(ratio => ratio.replace(/\s/g, '').replace('：', ':'))
+  return ratios?.length ? `当前接口仅支持 ${[...new Set(ratios)].join('、')}，请更换画幅或连接` : '当前接口不支持所选画幅，请更换画幅或连接'
 }
 
 async function createApiError(response: Response) {
@@ -1549,7 +1691,11 @@ function providerPayloadFailure(payload: unknown, response?: Response): Generati
 }
 
 export function normalizeGenerationError(error: unknown) {
-  if (error instanceof GenerationRequestError) return error
+  if (error instanceof GenerationRequestError) {
+    const summary = aspectRatioErrorSummary(error.detail)
+    if (summary) { error.message = summary; error.code = 'invalid_aspect_ratio' }
+    return error
+  }
   if (error instanceof Error && error.name === 'TimeoutError') {
     return new GenerationRequestError('network', '接口或连接报告超时', error.message)
   }
@@ -1610,9 +1756,14 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
   const plazaSettings = { ...settings, baseUrl: 'https://www.hfsyapi.cn/v1' }
   const [account, plaza] = await Promise.all([
     providerFetch(endpoint(settings.baseUrl, 'models'), { headers: compatibleApiHeaders(settings, { Accept: 'application/json' }), signal }),
-    providerFetch(typeof window === 'undefined' ? 'https://www.hfsyapi.cn/api/pricing' : '/hfsy/__root__/api/pricing', {
-      headers: providerRelayHeaders(plazaSettings, { Accept: 'application/json' }), signal,
-    }).then(async (response) => response.ok ? parseHfsyMarketplaceCatalog(await response.json() as unknown) : []).catch(() => []),
+    Promise.all(['https://www.hfsyapi.cn', 'https://apigo.hfsyapi.cn'].map(async origin => {
+      try {
+        const response = await providerFetch(typeof window === 'undefined' ? `${origin}/api/pricing` : '/hfsy/__root__/api/pricing', {
+          headers: providerRelayHeaders({ ...plazaSettings, baseUrl: `${origin}/v1` }, { Accept: 'application/json' }), signal,
+        })
+        return response.ok ? parseHfsyMarketplaceCatalog(await response.json() as unknown) : []
+      } catch { return [] }
+    })).then(catalogs => [...new Map(catalogs.flat().map(model => [model.id, model])).values()]),
   ])
   if (!account.ok) throw new Error(await readError(account) || apiErrorSummary(account.status))
   const available = parseRemoteModelCatalog(await account.json() as unknown)
@@ -1621,8 +1772,8 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
     const listed = plazaById.get(model.id)
     if (listed) return [listed]
     if (getHfsyImageCapabilities(settings.baseUrl, model.id)) return [{ ...model, capability: 'image' }]
-    if (hfsyVideoLimits(model.id) || isHfsyNativeSeedance(model.id)) return [{ ...model, capability: 'video' }]
-    return model.capability === 'text' ? [model] : []
+    if (hfsyVideoLimits(model.id) || isHfsyNativeSeedance(model.id)) return [{ ...model, metadata:model.metadata??hfsyFixedWanMetadata(model.id), capability: 'video' }]
+    return [model]
   })
   if (!models.length) throw new Error('HFSY 未返回当前 API Key 可用的已识别模型')
   return models
@@ -2276,11 +2427,54 @@ function requireHfsyPublicMediaUrl(source: string, kind: 'image' | 'video' | 'au
   throw new GenerationRequestError('platform', 'HFSY 仅支持公网素材链接', `请先将本地${label}上传到可公开访问的地址，再把 URL 用作参考素材。视频生成尚未提交。`)
 }
 
+/** HFSY's own completed previews are already hosted. Never re-upload a live receipt. */
+export function reusableHfsyReferenceImageUrl(source?: string, now = Date.now()) {
+  const publicUrl = publicImageSourceUrl(source)
+  if (!publicUrl) return undefined
+  const url = new URL(publicUrl)
+  if (url.protocol !== 'https:' || url.port || !([HFSY_R2_IMAGE_HOST, HFSY_MEDIA_HOST].includes(url.hostname) || HFSY_R2_PUBLIC_IMAGE_HOSTS.has(url.hostname))) return undefined
+  const params = url.searchParams
+  if (params.has('X-Amz-Signature')) {
+    const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(params.get('X-Amz-Date') || '')
+    const seconds = Number(params.get('X-Amz-Expires'))
+    if (!match || !Number.isFinite(seconds) || seconds <= 0) return undefined
+    const [, year, month, day, hour, minute, second] = match
+    const issued = Date.UTC(+year, +month - 1, +day, +hour, +minute, +second)
+    if (issued > now + 60_000 || issued + seconds * 1000 <= now + 5 * 60_000) return undefined
+  } else if ([...params.keys()].some(key => /^(?:signature|expires|x-oss-signature)$/i.test(key))) {
+    // Unknown expiry formats must go through the existing upload path.
+    return undefined
+  }
+  return publicUrl
+}
+
 export async function publishHfsyReferenceImage(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, kind: 'image' | 'video' = 'video') {
-  const endpoint = new URL(import.meta.env?.VITE_HFSY_REFERENCE_UPLOAD_URL || 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+  signal?.throwIfAborted()
+  const existing = typeof source === 'string' && reusableHfsyReferenceImageUrl(source)
+  if (existing && isHfsyBaseUrl(settings.baseUrl) && settings.apiKey.trim()) return existing
   const failure = (detail: string) => new GenerationRequestError('platform', 'HFSY 参考图上传失败', `${detail}。${kind === 'video' ? '视频' : '图像'}生成尚未提交。`)
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw failure('参考图服务需要 HTTPS 地址')
+  try {
+    const hosted = await uploadHfsyImageWithFallback(settings, source, signal)
+    // Video workers can reject signed OSS URLs even when the hosting API
+    // accepts them. Preserve the signature; publish the original bytes instead.
+    const url = new URL(hosted.url)
+    const signed = [...url.searchParams.keys()].some(key => /^(?:signature|ossaccesskeyid|x-oss-signature|x-amz-signature|expires)$/i.test(key))
+    if (kind !== 'video' || !signed || reusableHfsyReferenceImageUrl(hosted.url)) return hosted.url
+    const endpoint = new URL(import.meta.env?.VITE_HFSY_REFERENCE_UPLOAD_URL || 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw failure('参考素材服务需要 HTTPS 地址')
+    const image = await prepareHfsyUploadImage(source, failure, signal)
+    return await publishHfsyReferenceAsset(settings, image, endpoint, failure, signal)
+  }
+  catch (error) {
+    if (signal?.aborted) throw error
+    throw failure(error instanceof GenerationRequestError ? error.detail : error instanceof Error ? error.message : '参考图上传暂时不可用')
+  }
+}
+
+async function prepareHfsyUploadImage(source: Blob | string, failure: (detail: string) => Error, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const original = typeof source === 'string' ? await readImageSourceBlob(source, signal, 'HFSY 参考图') : source
+  if (!original.size || original.size > 20 * 1024 * 1024) throw failure('请选择不超过 20 MB 的参考图')
   const format = await imageMimeFromBytes(original)
   let image: Blob
   if (format && HFSY_UPLOAD_IMAGE_TYPES.includes(format)) {
@@ -2306,8 +2500,68 @@ export async function publishHfsyReferenceImage(settings: Pick<ApiRequestSetting
       throw failure('无法将这张参考图转换为 HFSY 接收的图片格式，请重新添加图片')
     }
   }
-  if (image.size > 20 * 1024 * 1024) throw failure('本地参考图上传服务单张最多 20 MB，可换用可公开访问的图片链接')
-  return publishHfsyReferenceAsset(settings, image, endpoint, failure, signal)
+  if (image.size > 20 * 1024 * 1024) throw failure('参考图超过本应用的 20 MB 上传限制，可换用可公开访问的图片链接')
+  return image
+}
+
+export type HfsyHostedImage = { url: string; name: string; filename: string; size?: number; hosting?: 'official' | 'temporary'; expiresAt?: string }
+
+/** Official hosting first; keep the established temporary service as the backup. */
+export async function uploadHfsyImageWithFallback(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, fileName?: string, onFallback?: () => void): Promise<HfsyHostedImage> {
+  const failure = (detail: string) => new GenerationRequestError('platform', 'HFSY 图床上传失败', detail.replaceAll(settings.apiKey.trim() || '\u0000', '[已隐藏凭据]'))
+  signal?.throwIfAborted()
+  if (!isHfsyBaseUrl(settings.baseUrl) || !settings.apiKey.trim()) throw failure('请配置有效的 HFSY API 连接')
+  const image = await prepareHfsyUploadImage(source, failure, signal)
+  try { return { ...await uploadHfsyImage(settings, image, signal, fileName), hosting: 'official' } }
+  catch (error) {
+    if (signal?.aborted || error instanceof GenerationRequestError && (error.status === 401 || error.status === 403)) throw error
+    onFallback?.()
+    const endpoint = new URL(import.meta.env?.VITE_HFSY_REFERENCE_UPLOAD_URL || 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw failure('临时参考图服务需要 HTTPS 地址')
+    try {
+      const url = await publishHfsyReferenceAsset(settings, image, endpoint, failure, signal)
+      return { url, name: fileName || 'reference', filename: fileName || 'reference', size: image.size, hosting: 'temporary', expiresAt: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString() }
+    } catch (backupError) {
+      if (signal?.aborted) throw backupError
+      const detail = (value: unknown) => value instanceof GenerationRequestError ? value.detail : value instanceof Error ? value.message : '上传服务暂时不可用'
+      throw failure(`官方图床：${detail(error)}；临时备用：${detail(backupError)}`)
+    }
+  }
+}
+
+/** Official JSON image hosting; never retry or fall back to another host implicitly. */
+export async function uploadHfsyImage(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, source: Blob | string, signal?: AbortSignal, fileName?: string): Promise<HfsyHostedImage> {
+  const failure = (detail: string, status?: number) => new GenerationRequestError('platform', 'HFSY 图床上传失败', detail.replaceAll(settings.apiKey.trim() || '\u0000', '[已隐藏凭据]'), { status })
+  signal?.throwIfAborted()
+  if (!isHfsyBaseUrl(settings.baseUrl) || !settings.apiKey.trim()) throw failure('请配置有效的 HFSY API 连接')
+  const image = await prepareHfsyUploadImage(source, failure, signal)
+  const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[image.type] || 'png'
+  const originalName = fileName || (typeof File !== 'undefined' && source instanceof File ? source.name : '') || 'reference'
+  const filename = `${originalName.split(/[\\/]/).at(-1)!.replace(/\.[^.]*$/, '').replace(/[\u0000-\u001f<>:"|?*]/g, '-').slice(0, 100) || 'reference'}.${extension}`
+  const base64 = (await blobToDataUrl(image)).split(',')[1]
+  const official = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: settings.apiKey.trim() }
+  try {
+    return await withProviderDeadline(async uploadSignal => {
+      const response = await providerFetch(endpoint(official.baseUrl, 'files/image-upload'), {
+        method: 'POST', signal: uploadSignal, redirect: 'error', ...{ maxRedirections: 0 },
+        headers: compatibleApiHeaders(official, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ base64, mime_type: image.type, filename }),
+      })
+      const result = await response.json().catch(() => null) as { success?: boolean; message?: string; error?: { message?: string }; data?: { url?: string; name?: string; filename?: string; size?: number } } | null
+      const url = typeof result?.data?.url === 'string' ? publicImageSourceUrl(result.data.url) : undefined
+      if (!response.ok || result?.success !== true || !url || !url.startsWith('https:')) {
+        throw failure(result?.message || result?.error?.message || `官方图床未返回有效图片链接（HTTP ${response.status}）`, response.status)
+      }
+      const expires = Number(new URL(url).searchParams.get('Expires'))
+      const expiryMs = expires > 0 ? expires * 1000 : NaN
+      if (Number.isFinite(expiryMs) && expiryMs <= Date.now()) throw failure('官方图床返回的图片链接已过期')
+      return { url, name: result.data?.name || filename, filename: result.data?.filename || filename, size: typeof result.data?.size === 'number' ? result.data.size : image.size,
+        ...(Number.isFinite(expiryMs) && expiryMs < 8.64e15 ? { expiresAt:new Date(expiryMs).toISOString() } : {}) }
+    }, signal, 60_000)
+  } catch (error) {
+    if (signal?.aborted || error instanceof GenerationRequestError) throw error
+    throw failure(error instanceof DOMException && error.name === 'TimeoutError' ? '官方图床上传超时，请稍后重试' : '无法连接 HFSY 官方图床，请稍后重试')
+  }
 }
 
 const HFSY_LOCAL_VIDEO_LIMIT_MB = 24
@@ -2324,10 +2578,12 @@ export async function publishHfsyVideoReferenceVideo(settings: Pick<ApiRequestSe
 }
 
 async function publishHfsyReferenceAsset(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'>, blob: Blob, endpoint: URL, failure: (detail: string) => Error, signal?: AbortSignal) {
+  return withProviderDeadline(async uploadSignal => {
   let response: Response
   try {
-    response = await providerFetch(endpoint, {
-      method: 'POST', signal, body: blob, redirect: 'error', ...{ maxRedirections: 0 },
+    const uploadTarget = typeof window !== 'undefined' && endpoint.href === 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets' ? '/hfsy-reference-relay' : endpoint
+    response = await providerFetch(uploadTarget, {
+      method: 'POST', signal: uploadSignal, body: blob, redirect: 'error', ...{ maxRedirections: 0 },
       headers: {
         Authorization: `Bearer ${settings.apiKey.trim()}`,
         'Content-Type': blob.type,
@@ -2345,6 +2601,7 @@ async function publishHfsyReferenceAsset(settings: Pick<ApiRequestSettings, 'bas
     if (published.origin === endpoint.origin && published.pathname === endpoint.pathname) return url
   }
   throw failure(result?.error?.message || 'DisyLab 的参考图上传服务尚未启用或暂时不可用')
+  }, signal, 60_000)
 }
 
 function hfsyFailureDetail(payload: unknown) {
@@ -2376,6 +2633,17 @@ export const isHfsyNativeSeedance = (model: string) => /^doubao-seedance-2\.(?:0
 /** Prefer per-model limits over grouped examples in the HFSY docs. */
 export function hfsyVideoLimits(model: string): HfsyVideoLimits | undefined {
   model = model.trim().toLowerCase()
+  if (/^happywan-(?:480|720|1080)-fixed-nv$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 50, videos: 0, audios: 10, maxAssets: 50, prompt: 15000, ratios: ['9:16','3:4','1:1','4:3','16:9'] }
+  if (/^happywan-(?:480|720|1080)$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 50, videos: 10, audios: 10, maxAssets: 50, prompt: 15000, ratios: ['9:16','3:4','1:1','4:3','16:9','21:9'] }
+  if (/^sd-2\.5-flash-(?:480|720)(?:-fixed)?$/.test(model)) return {
+    minSeconds: 4, maxSeconds: 30, images: 10, videos: 5, audios: 5, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
+  }
+  if (model === 'sd-2.5-4k') return {
+    minSeconds: 4, maxSeconds: 30, images: 30, videos: 0, audios: 10, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
+  }
+  if (/^sd-2-vip-(?:1080|4k)$/.test(model)) return {
+    ...HFSY_LEGACY_SEEDANCE, minSeconds: 4, videos: 0, maxAssets: 12,
+  }
   if (/^sd-2\.5(?:-(?:480|720|1080))?(?:-v2)?$/.test(model)) return {
     minSeconds: 4, maxSeconds: 30, images: 30, videos: 10, audios: 10,
     prompt: model.endsWith('-v2') || model === 'sd-2.5' ? 15_000 : 10_000, ratios: [...HFSY_SEEDANCE_RATIOS, 'auto'],
@@ -2392,7 +2660,10 @@ export function hfsyVideoLimits(model: string): HfsyVideoLimits | undefined {
     ...HFSY_LEGACY_SEEDANCE,
     prompt: model === 'sd-2' ? 5_000 : /-1080-cheap|-(?:vip|mini)$/.test(model) ? 15_000 : 10_000,
   }
-  if (/^wan-3\.0(?:-(?:480|720|1080)(?:-tehui)?)?$/.test(model)) return { minSeconds: 2, maxSeconds: 30, images: 10, videos: 5, audios: 5, prompt: 5000, ratios: model === 'wan-3.0' ? HFSY_VIDEO_RATIOS : HFSY_SEEDANCE_RATIOS }
+  // HFSY live WAN 3.0 routes reject 21:9 with invalid_aspect_ratio and explicitly
+  // allow only these three ratios (verified 2026-12-08). The gateway contract
+  // is narrower than Alibaba's native API and HFSY's published model pages.
+  if (/^wan-3\.0(?:-(?:480|720|1080)(?:-tehui)?)?$/.test(model)) return { minSeconds: 2, maxSeconds: 30, images: 10, videos: 5, audios: 5, prompt: 5000, ratios: ['16:9', '9:16', '1:1'] }
   if (model === 'video-2.5') return { minSeconds: 4, maxSeconds: 12, images: 5, videos: 1, audios: 3, prompt: 10_000, ratios: HFSY_SEEDANCE_RATIOS }
   if (model === 'minimax-h3') return { minSeconds: 5, maxSeconds: 15, images: 9, videos: 0, audios: 3, minImages: 1, prompt: 7000, ratios: HFSY_VERTICAL_RATIOS }
   if (model === 'sora-2') return { minSeconds: 4, maxSeconds: 12, images: 1, videos: 0, audios: 0, prompt: 10_000, durations: [4, 8, 12], ratios: HFSY_VERTICAL_RATIOS }
@@ -2426,11 +2697,11 @@ export function videoReferenceRules(baseUrl: string, model: string) {
   const seedance25 = /seedance[-_. ]*2[.-]5/.test(model)
   const legacyHfsy = hfsy && /^sd-2(?:[^.]|$)|^sd-2\.0/.test(model)
   const hfsy25 = hfsy && /^sd-2\.5/.test(model)
-  const hfsyWan = hfsy && /^wan-3\.0/.test(model)
+  const hfsyWan = hfsy && /^(?:wan-3\.0|happywan)/.test(model)
   const hfsyAgnes = hfsy && model === 'video-2.5'
   const hfsyWanTehui = hfsyWan && model === 'wan-3.0-480-tehui'
   const hfsyVideoTimes: readonly [number, number] | undefined = legacyHfsy || hfsyAgnes || hfsyWanTehui ? [3, 10]
-    : hfsy25 ? [2, 30] : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
+    : hfsy25 ? (/flash/.test(model) ? [3, 10] : [2, 30]) : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
   const h3 = /^minimax-h3(?:-(?:highspeed|lite|max))?$/.test(model)
   const nativeH3 = provider === 'minimax' && h3
   const jimeng = isJimengCliBase(baseUrl)
@@ -2438,6 +2709,8 @@ export function videoReferenceRules(baseUrl: string, model: string) {
   let images = limits?.images ?? grsai?.images
   let videos = limits?.videos
   let frames = grsai?.supportsFrames ?? true
+  const fixedHappyWan = hfsy && /^happywan-(?:480|720|1080)-fixed-nv$/.test(model)
+  if (hfsy && model === 'minimax-h3' || fixedHappyWan) frames = false
   if (grsai) videos = 0
   if (apiMart === 'seedance25' || apiMart === 'zoe') { images = 30; videos = 10 }
   if (apiMart === 'seedance25-flash') { images = 10; videos = 5 }
@@ -2473,15 +2746,16 @@ export function videoReferenceRules(baseUrl: string, model: string) {
     minReferenceImages: limits?.minReferenceImages,
     maxAssets: limits?.maxAssets ?? (apiMart === 'kling-v4' || apiMart === 'kling-v4-flash' ? 15 : undefined) ?? (wan27Reference ? 5 : undefined) ?? (hfsy && /^sd-2-vip-(?:480|720)$/.test(model) ? 12 : undefined),
     totals: {
-      maxImageBytes: jimeng ? 30_000_000 : hfsyWan ? 25 * 1024 ** 2
+      maxImageBytes: fixedHappyWan ? undefined : jimeng ? 30_000_000 : hfsy && /^happywan/.test(model) ? 30 * 1024 ** 2 : hfsyWan ? 25 * 1024 ** 2
         : hfsy && (legacyHfsy || hfsy25 || hfsyAgnes || hfsySeedance || model === 'kling-o3') ? 30 * 1024 ** 2 : undefined,
       maxVideoSeconds: apiMart === 'kling-v4-flash' ? 20 : apiMart === 'kling-v4' || apiMart === 'seedance25' ? 30
-        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance ? 15 : hfsy25 || (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
+        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance || hfsy25 && /flash/.test(model) ? 15 : hfsy25 || (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
     },
     exclusiveVideo: grokVideo,
     media: (entry: ReferenceMedia): MediaLimits => {
       const apimartLocal = apiMart && !publicImageSourceUrl(entry.publicUrl ?? (entry.mediaId ? undefined : entry.url))
       if (entry.kind === 'image') {
+        if (fixedHappyWan) return { types: ['image/jpeg','image/png','image/webp','image/bmp'], maxMB: 20, minSide: 400, ...(!entry.publicUrl ? {upload:true} : {}) }
         if (apimartLocal) return { ...(apiMart === 'zoe' ? SEEDANCE_IMAGE_LIMITS : {}), types: HFSY_UPLOAD_IMAGE_TYPES, maxMB: 30 }
         if (omni) return { types: GEMINI_IMAGE_TYPES }
         if (apiMart === 'zoe') return { ...SEEDANCE_IMAGE_LIMITS, types: [...SEEDANCE_IMAGE_TYPES, 'image/heic', 'image/heif'] }
@@ -2531,7 +2805,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
 
 export function imageReferenceRules(baseUrl: string, model: string) {
   const capabilities = getImageModelCapabilities(baseUrl, model)
-  const seedream55 = isHfsyBaseUrl(baseUrl) && model.toLowerCase() === 'seedream-5.5'
+  const seedream55 = isHfsyBaseUrl(baseUrl) && model.trim().toLowerCase() === 'seedream-5.5'
   const provider = apiProviderForBase(baseUrl)?.id
   const arkSeedream = provider === 'ark' && /seedream/i.test(model)
   const geminiImage = provider === 'gemini' && GEMINI_INTERACTION_IMAGE.test(model)
@@ -2541,7 +2815,7 @@ export function imageReferenceRules(baseUrl: string, model: string) {
     count: grokImage2 ? 5 : capabilities && 'images' in capabilities ? capabilities.images : 16,
     totals: { maxImageBytes: isJimengCliBase(baseUrl) ? 30_000_000 : seedream55 ? 25 * 1024 ** 2 : undefined },
     media: (entry: ReferenceMedia): MediaLimits => {
-      if (seedream55) return { upload: !entry.publicUrl }
+      if (isHfsySeedream55Model(baseUrl, model)) return { upload: !entry.publicUrl }
       if (geminiImage) return { types: GEMINI_IMAGE_TYPES }
       if (gptImage) return { types: ['image/jpeg', 'image/png', 'image/webp'], maxMB: 50 }
       if (arkSeedream) return {
@@ -2565,6 +2839,7 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
   const videos = Array.from(new Set([...(options.referenceVideos ?? []), options.referenceVideo].filter((url): url is string => Boolean(url))))
   const audios = Array.from(new Set(options.referenceAudios?.map((url) => url.trim()).filter(Boolean) ?? []))
   const nativeSeedance = isHfsyNativeSeedance(settings.model)
+  const editing = options.mode === 'video_edit'
   const model = settings.model.toLowerCase()
   const imageSources = options.mode === 'first_last_frame'
     ? [options.firstFrame, options.lastFrame]
@@ -2588,25 +2863,31 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
     if (images.length > limits.images) invalid(`${settings.model} 最多支持 ${limits.images} 张图片`)
     if (limits.minImages && images.length < limits.minImages) invalid(`${settings.model} 至少需要 ${limits.minImages} 张参考图`)
     if (limits.minReferenceImages && images.length && images.length < limits.minReferenceImages) invalid(`${settings.model} 使用图片参考时至少需要 ${limits.minReferenceImages} 张图`)
-    if (videos.length > limits.videos) invalid(limits.videos ? `${settings.model} 最多支持 ${limits.videos} 个参考视频` : `${settings.model} 不支持视频参考，请选择支持视频参考的模型`)
-    if (audios.length > limits.audios) invalid(limits.audios ? `${settings.model} 最多支持 ${limits.audios} 个参考音频` : `${settings.model} 不支持音频参考`)
+    if (videos.length > (editing ? 1 : limits.videos)) invalid(limits.videos ? `${settings.model} 最多支持 ${limits.videos} 个参考视频` : `${settings.model} 不支持视频参考，请选择支持视频参考的模型`)
+    if (audios.length > (editing ? Math.max(1, limits.audios) : limits.audios)) invalid(limits.audios ? `${settings.model} 最多支持 ${limits.audios} 个参考音频` : `${settings.model} 不支持音频参考`)
     if (limits.maxAssets && images.length + videos.length + audios.length > limits.maxAssets) invalid(`${settings.model} 最多支持 ${limits.maxAssets} 个参考素材`)
     if (audios.length && limits.audioRequiresImage && !images.length) invalid('使用音频参考时至少需要一张参考图')
     if (Array.from(options.prompt).length > limits.prompt) invalid(`${settings.model} 提示词不得超过 ${limits.prompt} 字符`)
-    if (limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) invalid(`${settings.model} 不支持 ${ratio} 比例`)
+    if (!followsFirstFrame && limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) throw new GenerationRequestError('platform', '当前接口不支持所选画幅', `HFSY 的 ${settings.model} 不支持 ${ratio}，当前接口仅支持画面比例 ${limits.ratios.join('、')}。视频生成尚未提交，请更换画幅或连接。`, { code: 'invalid_aspect_ratio' })
   }
   if (options.mode === 'text2video' && (images.length || videos.length)) invalid('文生视频不能携带图片或视频，请切换参考模式')
   if (options.mode === 'image2video' && images.length !== 1) invalid('图生视频需要一张首帧图片')
+  if (/^happywan-(?:480|720|1080)-fixed-nv$/.test(model) && options.mode === 'first_last_frame') invalid('当前 HappyWan 按条型号提供图片参考，不支持首尾帧模式')
   if (options.mode === 'first_last_frame' && images.length !== 2) invalid('首尾帧需要两张图片')
   if (options.mode === 'all_reference' && !images.length && !videos.length && !audios.length) invalid('全能参考需要图片、视频或音频素材')
   const publicImages = images.map((image) => requireHfsyPublicMediaUrl(image, 'image'))
   const publicVideos = videos.map((video) => requireHfsyPublicMediaUrl(video, 'video'))
   const publicAudios = audios.map((audio) => {
     if (!nativeSeedance) return requireHfsyPublicMediaUrl(audio, 'audio')
-    if (/^asset:\/\/[A-Za-z0-9_-]+$/.test(audio)) return audio
-    return invalid('豆包 Seedance 的参考音频须为已审核的 asset:// 素材')
+      if (/^asset:\/\/[A-Za-z0-9_-]+$/.test(audio)) return audio
+      return requireHfsyPublicMediaUrl(audio, 'audio')
   })
-  const body = nativeSeedance ? {
+  const explicitFrameFields = followsFirstFrame && /^sd-2\.5-(?:flash-(?:480|720)(?:-fixed)?|4k)$/.test(model)
+  if (explicitFrameFields && !publicImages.length) invalid('请添加视频首帧图片')
+  const body = editing ? {
+    model: settings.model, mode: 'edit', video_url: publicVideos[0], duration: options.seconds, prompt: options.prompt,
+    ...(publicImages.length ? { images: publicImages } : {}), ...(publicAudios.length ? { audios: publicAudios } : {}),
+  } : nativeSeedance ? {
     model: settings.model,
     duration: options.seconds,
     ratio: !seedance25 && options.aspectRatio === 'auto' ? undefined : ratio,
@@ -2622,6 +2903,10 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
       ...publicVideos.map((url) => ({ type: 'video_url', video_url: { url }, role: 'reference_video' })),
       ...publicAudios.map((url) => ({ type: 'audio_url', audio_url: { url }, role: 'reference_audio' })),
     ],
+  } : explicitFrameFields ? {
+    model: settings.model, prompt: options.prompt, duration: options.seconds,
+    start_image_url: publicImages[0],
+    ...(options.mode === 'first_last_frame' ? { end_image_url:publicImages[1] } : {}),
   } : {
     model: settings.model,
     prompt: options.prompt,
@@ -2672,10 +2957,13 @@ export async function resumeHfsyVideoTask(settings: ApiRequestSettings, taskId: 
   let queryParameter = true
   let triedOtherQueryPath = false
   let consecutiveFailures = 0
+  let pendingQueries=0
   while (true) {
     const status = extractProviderTaskStatus(task)
     if (['failed', 'failure', 'error', 'expired', 'cancelled', 'canceled', 'violation', 'rejected'].includes(status)) {
-      throw new GenerationRequestError('api', 'HFSY 视频生成失败', hfsyFailureDetail(task) || sanitizeAdminLogJson(task), { requestId: taskId })
+      const detail = hfsyFailureDetail(task) || sanitizeAdminLogJson(task), ratioError = aspectRatioErrorSummary(detail)
+      const invalidUrl = /invalid url/i.test(detail)
+      throw new GenerationRequestError('api', ratioError || (invalidUrl ? 'HFSY 无法读取参考素材链接' : 'HFSY 视频生成失败'), invalidUrl ? `厂商任务已失败：参考图片、视频或音频链接被拒绝或无法读取。请重新上传参考素材后再手动提交；不会自动重试付费生成。\n${detail}` : detail, { requestId: taskId, ...(ratioError ? { code: 'invalid_aspect_ratio' } : {}) })
     }
     const sourceUrl = videoResultUrl(task)
     if (sourceUrl && (!status || /^(?:success|succeeded|completed|complete)$/.test(status))) {
@@ -2700,7 +2988,7 @@ export async function resumeHfsyVideoTask(settings: ApiRequestSettings, taskId: 
     try {
       const poll = await withProviderDeadline(async (signal) => {
         const response = await providerFetch(hfsyTaskUrl(pollSettings, 'video', taskId, queryParameter), {
-        method: 'GET',
+        method: 'GET', cache:'no-store',
         signal, headers: providerRelayHeaders(pollSettings, { Authorization: `Bearer ${pollSettings.apiKey}`, Accept: 'application/json' }),
       })
         const payload = response.ok ? await response.json() as unknown : undefined
@@ -2719,6 +3007,8 @@ export async function resumeHfsyVideoTask(settings: ApiRequestSettings, taskId: 
       }
       if (!poll.response.ok) throw await createApiError(poll.response)
       task = poll.payload
+      pendingQueries++
+      if(!triedOtherQueryPath&&pendingQueries%10===0)queryParameter=!queryParameter
       const queryFailure = hfsyFailureDetail(task)
       if (queryFailure && !/^(?:failed|failure|error|expired|cancelled|canceled|violation|rejected)$/.test(extractProviderTaskStatus(task))) {
         throw new GenerationRequestError('api', 'HFSY 视频任务查询失败', queryFailure, { requestId: taskId })
@@ -2892,21 +3182,20 @@ export function isRecoverableVideoError(error: GenerationRequestError) {
     /视频已生成但|视频任务完成但|视频.*返回了空|任务已完成，但下载失败|视频任务查询暂时中断/.test(error.message))
 }
 
+const HFSY_EDIT_MODELS = new Set(["sd-2.5-1080","sd-2.5-1080-nv","sd-2.5-480","sd-2.5-480-nv","sd-2.5-480-v2","sd-2.5-4k","sd-2.5-4k-nv","sd-2.5-720","sd-2.5-720-nv","sd-2.5-720-v2","sd-2.5-flash-480","sd-2.5-flash-720","sd-2.5-flash-720-fixed"])
+
 export function videoEditingCapabilities(baseUrl: string, model: string) {
   const provider = apiProviderForBase(baseUrl)?.id
   const name = model.toLowerCase()
   if (provider === 'xai' && name === 'grok-imagine-video') return { supported: true, maxImages: 0, inheritsSource: true, transport: 'native' as const, detail: '添加 1 段 MP4 原视频（最长 8.7 秒），描述想修改的内容。比例和时长跟随原视频，清晰度最高 720p；不接收辅助图片。' }
   const hfsy = isHfsyBaseUrl(baseUrl)
-  const seedance = (hfsy && (isHfsyNativeSeedance(name) || /^sd-2(?:[.\-_]|$)/.test(name)))
-    || (provider === 'ark' || /^https?:\/\/(?:api\.)?apiyi\.com(?::\d+)?(?:\/|$)/i.test(normalizedApiBaseUrl(baseUrl))) && /seedance[-_. ]*2(?:[.\-_]|$)/.test(name)
-  const wan = hfsy && /^wan-3\.0(?:-|$)/.test(name)
-  if (seedance || wan) return { supported: true, maxImages: videoReferenceRules(baseUrl, model).images ?? 9, inheritsSource: false, transport: 'reference' as const,
-    detail: '添加 1 段待编辑原视频；可加图片作为主体替换、服装或风格参考。在提示词中写明修改内容，未提及部分尽量保留。输出规格按下方设置，不保证逐帧一致。' }
-  return { supported: false, maxImages: 0, inheritsSource: false, transport: 'reference' as const, detail: '当前模型或连接尚未接通视频编辑。请切换支持编辑的 Seedance 2.x、HFSY WAN 3.0 或 Grok Imagine Video；不会自动改成参考生成。' }
+  if (hfsy && HFSY_EDIT_MODELS.has(name)) return { supported: true, maxImages: videoReferenceRules(baseUrl, model).images ?? 9, inheritsSource: true, transport: 'hfsy-edit' as const,
+    detail: '通过原生编辑接口修改 1 段原视频，可添加辅助图片。编辑时长须与原片一致；不支持在编辑请求中另设成片时长。' }
+  return { supported: false, maxImages: 0, inheritsSource: false, transport: 'reference' as const, detail: '当前型号和连接尚未接通视频编辑；支持参考视频生成不代表支持编辑原视频。' }
 }
 
 export function videoEditPrompt(prompt: string, source = '视频1') {
-  return `视频编辑任务：严格编辑${source}。本次唯一的视频是待编辑原片，不是借鉴运镜后另拍的新片。图片（如有）只作为本次修改的辅助参考。以用户明确要求为准，未要求修改的主体、场景、动作、镜头与声音尽量保持原样；输出规格以用户设置为准。\n\n用户的编辑要求：\n${prompt}`
+  return `${prompt}\n\n待编辑原片：${source}。在这段原片上执行上述修改；参考图片用于确定要求修改的目标外观。仅保留未涉及修改的内容。`
 }
 
 export async function generateRemoteVideo(settings: ApiRequestSettings, options: VideoGenerationOptions): Promise<GeneratedVideo> {
@@ -2932,7 +3221,8 @@ export async function generateRemoteVideo(settings: ApiRequestSettings, options:
       const videos = [...new Set([...(options.referenceVideos ?? []), options.referenceVideo].filter(Boolean))]
       const images = [...new Set([...(options.referenceImages ?? []), options.referenceImage].filter(Boolean))]
       const issue = !editing.supported ? editing.detail : videos.length !== 1 ? '视频编辑需要且只接受 1 段待编辑原视频。'
-        : options.firstFrame || options.lastFrame ? '视频编辑不能同时指定首尾帧。' : images.length > editing.maxImages ? `此编辑模型最多接收 ${editing.maxImages} 张辅助图片。` : undefined
+        : options.firstFrame || options.lastFrame ? '视频编辑不能同时指定首尾帧。' : images.length > editing.maxImages ? `此编辑模型最多接收 ${editing.maxImages} 张辅助图片。`
+        : editing.inheritsSource && options.sourceSeconds !== undefined && options.seconds !== Math.round(options.sourceSeconds) ? '当前编辑接口要求成片时长与原视频一致（小数秒自动取整），不能另设时长。' : undefined
       if (issue) throw new GenerationRequestError('platform', '视频编辑尚未提交', issue)
       // HFSY's flattened gateway identifies media as @video1; native Seedance
       // uses 视频1. Preserve the exact original URL and its documented role.
@@ -3232,18 +3522,11 @@ export async function validateApiCredentials(settings: Pick<ApiRequestSettings, 
 // them to the user's key. This never invents catalog entries or bypasses the
 // provider's model/group permissions.
 const DEFAULT_TEXT_PATTERN = /claude|deepseek|gpt/i
-const DEFAULT_IMAGE_PATTERN = /nano(?:-banana)?|seedream|gpt-image/i
-// Video families that should be enabled immediately after a successful model
-// catalog refresh. The match is deliberately based on the provider's returned
-// id/name, so it never creates a model the current key cannot access.
-const DEFAULT_VIDEO_PATTERN = /seedance|veo|gemini-omni|wan(?:2\.\d)?|happyhorse/i
 
 export function isModelAutoEnabled(model: { id: string; name: string; capability: ModelCapability }): boolean {
   const haystack = `${model.id} ${model.name}`
   if (model.capability === 'text') return DEFAULT_TEXT_PATTERN.test(haystack)
-  if (model.capability === 'image') return DEFAULT_IMAGE_PATTERN.test(haystack)
-  if (model.capability === 'video') return DEFAULT_VIDEO_PATTERN.test(haystack)
-  return false
+  return defaultMediaModelEnabled(model)
 }
 
 export function pickPreferredModelId(
@@ -3725,9 +4008,11 @@ export async function generateRemoteImages(
   if (!isOpenAiGptImage && !/gpt-image/i.test(settings.model)) body.response_format = 'url'
   const referenceImages = options.referenceImages?.filter(Boolean) ?? []
   const hfsy = getHfsyImageCapabilities(settings.baseUrl, settings.model)
-  const hfsySeedream55 = Boolean(hfsy && settings.model.trim().toLowerCase() === 'seedream-5.5')
+  const seedream55Tier = hfsy ? hfsySeedream55Tier(settings.model) : undefined
+  const hfsySeedream55 = isHfsySeedream55Model(settings.baseUrl, settings.model)
   let publicHfsyReferences = hfsy ? referenceImages.map(publicImageSourceUrl) : []
-  const useHfsyNativeImage = Boolean(hfsy && (hfsySeedream55 || publicHfsyReferences.every(Boolean)))
+  const hfsyNano3 = Boolean(hfsy && /^nano-banana-3(?:-8k)?$/i.test(settings.model))
+  const useHfsyNativeImage = Boolean(hfsy && (hfsySeedream55 || hfsyNano3 || publicHfsyReferences.every(Boolean)))
   if (hfsy) {
     const invalid = (detail: string): never => { throw new GenerationRequestError('platform', 'HFSY 图片参数不符合模型要求', `${detail}。图片生成尚未提交。`) }
     if (!options.prompt.trim() || Array.from(options.prompt).length > 5_000) invalid('提示词须为 1–5000 字符')
@@ -3750,7 +4035,7 @@ export async function generateRemoteImages(
     if (!rows.length) throw new GenerationRequestError('platform', 'HFSY Nano Banana 没有返回图片地址', sanitizeAdminLogJson(payload))
     return rows
   }
-  if (hfsySeedream55) {
+  if (hfsySeedream55 || hfsyNano3) {
     publicHfsyReferences = await Promise.all(referenceImages.map((source, index) => publicHfsyReferences[index]
       ?? publishHfsyReferenceImage(settings, source, options.signal, 'image')))
   }
@@ -3759,7 +4044,7 @@ export async function generateRemoteImages(
   const useGrsaiUnifiedImage = grsaiPath === 'api/generate'
   const grsaiOptions = isGrsai ? resolveImageModelOptions(settings.baseUrl, settings.model, options) : options
   const hfsyOptions = hfsy ? resolveImageModelOptions(settings.baseUrl, settings.model, options) : undefined
-  const hfsySize = hfsyOptions?.resolution && (settings.model.toLowerCase() === 'seedream-5.0-pro'
+  const hfsySize = hfsyNano3 ? HFSY_NANO3_SIZES[hfsyOptions?.aspectRatio ?? '1:1']?.[hfsyOptions?.resolution === '8K' ? 3 : hfsyOptions?.resolution === '4K' ? 2 : hfsyOptions?.resolution === '2K' ? 1 : 0] : seedream55Tier ? seedream55Tier.sizes[hfsyOptions?.aspectRatio ?? '1:1'] : hfsyOptions?.resolution && (settings.model.toLowerCase() === 'seedream-5.0-pro'
     ? HFSY_SEEDREAM_SIZES[hfsyOptions.aspectRatio ?? '1:1']
     : HFSY_IMAGE_SIZES[hfsyOptions.aspectRatio ?? '1:1']?.[hfsyOptions.resolution === '4K' ? 2 : hfsyOptions.resolution === '2K' ? 1 : 0])
   const hfsyImageBody = {
@@ -4070,6 +4355,104 @@ export async function generateRemoteImages(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     return failWithAdminLog(error)
+  }
+}
+
+/** Read a previously accepted image task. This function never submits a generation. */
+export async function recoverGeneratedImageTask(settings: ApiRequestSettings, taskId: string, signal?: AbortSignal, onProgress?: ImageTaskProgressCallback): Promise<GeneratedImage[]> {
+  if (!/^[\w.:-]{1,256}$/.test(taskId)) throw new Error('原图像任务编号无效')
+  signal?.throwIfAborted()
+  if (isJimengCliBase(settings.baseUrl)) throw new Error('请先在即梦任务历史中下载原图片，再导入节点；不会重新提交生成')
+  const initial = { task_id: taskId }
+  const payload = isGrsaiBaseUrl(settings.baseUrl)
+    ? await resolveGrsaiMediaResult(settings, initial, signal, '图片', onProgress)
+    : isVisionaryBaseUrl(settings.baseUrl)
+      ? await resolveVisionaryImageResult(settings, initial, signal, onProgress)
+      : await resolveGenericProviderImageResult(settings, initial, signal, onProgress, isHfsyBaseUrl(settings.baseUrl))
+  const images = (isVisionaryBaseUrl(settings.baseUrl) ? extractVisionaryGeneratedImages(payload) : extractGeneratedImages(payload))
+    .map(image => ({ ...image, url: browserReadableImageResult(image.url, settings) }))
+  if (!images.length) throw new GenerationRequestError('platform', '原任务暂未返回图片', '请检查服务商任务历史；不会自动重新生成。', { requestId: taskId })
+  return images
+}
+
+function originalGeneratedImageUrl(source: string) {
+  try {
+    const base = typeof window !== 'undefined' ? window.location.href : 'https://disylab.invalid/'
+    const url = new URL(source, base)
+    if (url.pathname === '/apiyi/media' && url.origin === new URL(base).origin) {
+      const target = url.searchParams.get('url')
+      if (target && /^https?:\/\//i.test(target)) return target
+    }
+  } catch { /* Keep data/blob or a provider URL unchanged. */ }
+  return source
+}
+
+/** Archive generated output through independent transports, never by submitting another image task. */
+export async function downloadGeneratedImageBlob(sourceUrl: string, options: { signal?: AbortSignal; authorization?: string; attemptTimeoutMs?: number } = {}) {
+  const source = originalGeneratedImageUrl(sourceUrl)
+  const relay = typeof window !== 'undefined' && /^https:\/\//i.test(source) ? apiYiGeneratedMediaUrl(source) : source
+  const scopedAuth = (() => { try { return options.authorization && /(?:^|\.)aixinai\.net$|^www\.qixinai\.net$/i.test(new URL(source).hostname) ? options.authorization : undefined } catch { return undefined } })()
+  const candidates = [
+    ...(relay !== source && scopedAuth ? [{ url: relay, headers: { 'X-DisyLab-Media-Authorization': scopedAuth } as HeadersInit }] : []),
+    { url: relay, headers: undefined as HeadersInit | undefined },
+    ...(relay !== source ? [{ url: source, headers: undefined }] : []),
+  ]
+  const failures: string[] = []
+  for (let round = 0; round < 2; round++) {
+    for (const candidate of candidates) {
+      try {
+        return await withProviderDeadline(async signal => {
+          const response = await providerFetch(candidate.url, { signal, headers: candidate.headers, cache: 'no-store' })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const blob = await normalizeOriginalImageBlob(await response.blob())
+          if (!blob.size || !blob.type.startsWith('image/')) throw new Error('返回内容不是可识别的图片')
+          return blob
+        }, options.signal, options.attemptTimeoutMs ?? 20_000)
+      } catch (error) {
+        if (options.signal?.aborted) throw error
+        const detail = (error instanceof Error ? error.message : String(error)).replace(/https?:\/\/[^\s"<>]+/gi, value => { try { return new URL(value).origin } catch { return '[媒体地址]' } })
+        failures.push(`${candidate.url === source ? '直连' : '图片转发'}：${detail}`)
+      }
+    }
+    if (!round) await waitForDelay(600, options.signal)
+  }
+  const host = (() => { try { return new URL(source).hostname } catch { return '本地图片' } })()
+  throw new GenerationRequestError('network', '图片已生成，但结果暂时无法保存', `来源：${host}。${Array.from(new Set(failures)).join('；')}。原任务已保留，继续取回不会重新生成。`, { resultUrls: [sourceUrl] })
+}
+
+export async function readRecoverableImage(options: { settings: ApiRequestSettings; taskId?: string; sourceUrl?: string; signal?: AbortSignal; preferTask?: boolean; attemptTimeoutMs?: number; onProgress?: ImageTaskProgressCallback; onResultUrl?: (url: string) => void | Promise<void> }) {
+  let sourceUrl = options.sourceUrl, queried = false, queryError: unknown
+  const query = async () => {
+    queried = true
+    if (!options.taskId) return
+    // A saved result may still be usable even if the task query hangs. Bound
+    // refreshes of existing receipts; pending tasks without a URL keep polling.
+    const recover = (signal?: AbortSignal) => recoverGeneratedImageTask(options.settings, options.taskId!, signal, options.onProgress)
+    const [image] = sourceUrl
+      ? await withProviderDeadline(signal => recover(signal), options.signal, options.attemptTimeoutMs ?? 15_000)
+      : await recover(options.signal)
+    if (image?.url) sourceUrl = image.url
+  }
+  if (options.taskId && (options.preferTask || !sourceUrl)) try { await query() } catch (error) { if (options.signal?.aborted) throw error; queryError = error }
+  const read = async () => {
+    if (!sourceUrl) throw queryError || new Error('原图像任务暂未返回结果地址。')
+    await options.onResultUrl?.(sourceUrl)
+    options.onProgress?.(100, 'downloading')
+    return { blob: await downloadGeneratedImageBlob(sourceUrl, { signal: options.signal, authorization: isHfsyBaseUrl(options.settings.baseUrl) ? `Bearer ${options.settings.apiKey}` : undefined, attemptTimeoutMs: options.attemptTimeoutMs }), sourceUrl, taskId: options.taskId }
+  }
+  try { return await read() } catch (error) {
+    if (options.signal?.aborted) throw error
+    if (!queried && options.taskId) {
+      try { await query(); return await read() } catch (retryError) { if (options.signal?.aborted) throw retryError; queryError = retryError }
+    }
+    // A query endpoint may lag behind the completed create response and return
+    // a different, unusable CDN URL. Keep the original successful receipt too.
+    if (options.sourceUrl && sourceUrl !== options.sourceUrl) {
+      sourceUrl = options.sourceUrl
+      try { return await read() } catch (fallbackError) { if (options.signal?.aborted) throw fallbackError; queryError = fallbackError }
+    }
+    const failure = queryError || error
+    throw new GenerationRequestError('network', sourceUrl ? '图片已生成，但结果尚未取回' : '原图像任务暂时无法取回', `${failure instanceof GenerationRequestError ? failure.message + '。' + failure.detail : failure instanceof Error ? failure.message : String(failure)}。请继续取回原任务，不必重新生成。`, { requestId: options.taskId, resultUrls: sourceUrl ? [sourceUrl] : [] })
   }
 }
 

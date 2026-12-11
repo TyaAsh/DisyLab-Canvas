@@ -3,6 +3,18 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
 import { onRequest as referenceAssets } from '../functions/hfsy/reference-assets.js'
+import { onRequest as mediaRelay } from '../functions/apiyi/media.js'
+
+function mockImageFileReader(t) {
+  browserGlobal(t, 'FileReader', class {
+    readAsDataURL(blob) {
+      void blob.arrayBuffer().then(bytes => {
+        this.result = `data:${blob.type};base64,${Buffer.from(bytes).toString('base64')}`
+        this.onload()
+      })
+    }
+  })
+}
 
 const compile = async (file) => ts.transpileModule(await readFile(new URL(file, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -24,6 +36,252 @@ const api = await import(asModule((await compile('./imageApi.ts'))
   .replace("'./apiProviders'", JSON.stringify(providers))
   .replace("'./jimengCli'", JSON.stringify(jimeng))
   .replaceAll("'./modelCatalog'", JSON.stringify(catalog))))
+
+test('HFSY WAN 3.0 rejects unverified wide ratios before any paid request and retains verified ratios', async (t) => {
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init={})=>{
+    calls.push({url:String(url),body:init.body&&JSON.parse(init.body)})
+    return init.method==='POST'?Response.json({id:'mock-wan',status:'completed',result_url:'https://cdn.example.test/mock.mp4'}):new Response('mock video',{headers:{'content-type':'video/mp4'}})
+  })
+  for(const model of ['wan-3.0','wan-3.0-480','wan-3.0-720','wan-3.0-1080','wan-3.0-480-tehui']){
+    assert.deepEqual(api.hfsyVideoLimits(model).ratios,['16:9','9:16','1:1'])
+    for(const aspectRatio of ['21:9','4:3','3:4'])for(const mode of ['text2video','image2video','first_last_frame','all_reference']){
+      const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model}
+      const options={prompt:'test',seconds:2,size:'1680x720',aspectRatio,mode,firstFrame:mode==='image2video'||mode==='first_last_frame'?'https://cdn.example.test/first.png':undefined,lastFrame:mode==='first_last_frame'?'https://cdn.example.test/last.png':undefined,referenceVideo:mode==='all_reference'||mode==='video_edit'?'https://cdn.example.test/ref.mp4':undefined}
+      await assert.rejects(api.generateRemoteVideo(settings,options),error=>error.code==='invalid_aspect_ratio'&&error.detail.includes('视频生成尚未提交'))
+    }
+  }
+  assert.equal(calls.length,0)
+  for(const aspectRatio of ['16:9','9:16','1:1']){
+    await api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'wan-3.0-720'},{prompt:'test',seconds:2,size:'1280x720',aspectRatio,mode:'text2video'})
+    assert.equal(calls.at(-2).body.ratio,aspectRatio)
+  }
+  assert.ok(api.getGrsaiVideoCapabilities('https://grsaiapi.com/v1','wan-3.0').ratios.includes('21:9'))
+})
+
+test('HFSY unsupported-ratio receipts preserve the original task and explain the actual restriction',async(t)=>{
+  let requests=0
+  t.mock.method(globalThis,'fetch',async()=>{requests++;throw Error('must not submit')})
+  const reason=JSON.stringify({code:'invalid_aspect_ratio',message:'该模型仅支持画面比例 16:9、9:16、1:1',data:null})
+  const task={success:true,data:{id:'original-paid-task',status:'failed',fail_reason:reason}}
+  await assert.rejects(api.resumeHfsyVideoTask({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'wan-3.0-720'},'original-paid-task',{},task),error=>{
+    assert.equal(error.requestId,'original-paid-task');assert.equal(error.code,'invalid_aspect_ratio')
+    assert.match(error.message,/仅支持 16:9、9:16、1:1/);assert.ok(error.detail.includes(reason))
+    return true
+  })
+  const historical=new api.GenerationRequestError('api','HFSY 视频生成失败',reason,{requestId:'original-paid-task'})
+  assert.match(api.normalizeGenerationError(historical).message,/仅支持 16:9、9:16、1:1/)
+  assert.equal(requests,0)
+  assert.equal(api.aspectRatioErrorSummary('vendor rejected material'),undefined)
+})
+
+test('HFSY official image hosting sends raw base64 and parses its nested receipt', async (t) => {
+  mockImageFileReader(t)
+  const bytes = Buffer.from('89504e470d0a1a0a', 'hex')
+  const uploads = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    uploads.push(String(url))
+    assert.equal(String(url), 'https://www.hfsyapi.cn/v1/files/image-upload')
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer upload-key')
+    assert.equal(new Headers(init.headers).get('Content-Type'), 'application/json')
+    assert.equal(init.redirect, 'error')
+    assert.deepEqual(JSON.parse(init.body), { base64: bytes.toString('base64'), mime_type: 'image/png', filename: 'test.png' })
+    return Response.json({ success: true, message: '', data: { url: 'https://cdn.example.test/img-123.png', name: 'test.png', filename: 'img-123.png', size: bytes.length } })
+  })
+  assert.deepEqual(await api.uploadHfsyImage({ baseUrl: 'https://apigo.hfsyapi.cn/v1', apiKey: ' upload-key ' }, new File([bytes], 'test.png')), {
+    url: 'https://cdn.example.test/img-123.png', name: 'test.png', filename: 'img-123.png', size: bytes.length,
+  })
+  assert.equal(uploads.length, 1)
+})
+
+test('HFSY official uploads use the same browser relay and desktop upstream path', async (t) => {
+  mockImageFileReader(t)
+  browserGlobal(t, 'window', { location: { href: 'http://localhost/' } })
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), '/hfsy/v1/files/image-upload')
+    assert.equal(new Headers(init.headers).get('x-disylab-hfsy-base'), 'https://www.hfsyapi.cn/v1')
+    const native = resolveDesktopProviderRequest(String(url), init)
+    assert.equal(native.url.href, 'https://www.hfsyapi.cn/v1/files/image-upload')
+    assert.equal(new Headers(native.init.headers).get('authorization'), 'Bearer mock')
+    assert.equal(new Headers(native.init.headers).has('x-disylab-hfsy-base'), false)
+    return Response.json({ success: true, data: { url: 'https://cdn.example.test/image.png' } })
+  })
+  const blob = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' })
+  assert.equal(await api.publishHfsyReferenceImage({ baseUrl: 'https://api.hfsyapi.cn/v1', apiKey: 'mock' }, blob), 'https://cdn.example.test/image.png')
+})
+
+test('HFSY hosting preserves signed URL expiry and rejects an already expired upload receipt', async (t) => {
+  mockImageFileReader(t)
+  const image=new Blob([Buffer.from('89504e470d0a1a0a','hex')],{type:'image/png'})
+  const expiry=Math.floor(Date.now()/1000)+3600
+  let responseExpiry=expiry
+  t.mock.method(globalThis,'fetch',async()=>Response.json({success:true,data:{url:`https://cdn.example.test/image.png?Expires=${responseExpiry}`}}))
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'}
+  assert.equal((await api.uploadHfsyImage(settings,image)).expiresAt,new Date(expiry*1000).toISOString())
+  responseExpiry=1
+  await assert.rejects(api.uploadHfsyImage(settings,image),{detail:/已过期/})
+})
+
+test('video references republish signed official image URLs without altering their signatures', async (t) => {
+  mockImageFileReader(t)
+  const image = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' })
+  const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'mock' }
+  const signed = `https://s2-disy.oss-us-west-1.aliyuncs.com/image.png?Expires=${Math.floor(Date.now()/1000)+3600}&OSSAccessKeyId=mock&Signature=a%2Bb%3D`
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push(String(url))
+    if (String(url).endsWith('/files/image-upload')) return Response.json({ success: true, data: { url: signed } })
+    assert.equal(init.body.type, 'image/png')
+    assert.deepEqual(Buffer.from(await init.body.arrayBuffer()), Buffer.from(await image.arrayBuffer()))
+    return Response.json({ url: `${url}?id=mock-published` }, { status: 201 })
+  })
+  assert.match(await api.publishHfsyReferenceImage(settings, image), /reference-assets\?id=mock-published$/)
+  assert.equal(calls.length, 2)
+  assert.equal(await api.publishHfsyReferenceImage(settings, image, undefined, 'image'), signed)
+  assert.equal(calls.length, 3)
+})
+
+test('HFSY video references reuse live generated previews without downloading or uploading them again', async t => {
+  browserGlobal(t,'window',{location:{href:'http://localhost/'}})
+  let calls=0
+  t.mock.method(globalThis,'fetch',async()=>{calls++;throw Error('must not reupload a hosted preview')})
+  const host='38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com'
+  const now=Date.UTC(2026,11,9,7),source=`https://${host}/video/video-materials/original-preview.png?X-Amz-Date=20261209T060000Z&X-Amz-Expires=86400&X-Amz-Signature=keep%2Bthis%3D`
+  t.mock.method(Date,'now',()=>now)
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key'}
+  assert.equal(await api.publishHfsyReferenceImage(settings,source),source)
+  assert.equal(await api.publishHfsyReferenceImage(settings,`/apiyi/media?url=${encodeURIComponent(source)}`),source)
+  assert.equal(calls,0)
+  assert.equal(api.reusableHfsyReferenceImageUrl(source,now+24*60*60_000),undefined)
+  assert.equal(api.reusableHfsyReferenceImageUrl(source.replace('86400','3700'),now),undefined)
+  assert.equal(api.reusableHfsyReferenceImageUrl(source.replace(host,`${host}.attacker.test`),now),undefined)
+  assert.equal(api.reusableHfsyReferenceImageUrl('https://other.example/preview.png'),undefined)
+  const controller=new AbortController();controller.abort()
+  await assert.rejects(api.publishHfsyReferenceImage(settings,source,controller.signal),{name:'AbortError'})
+})
+
+test('video references keep live R2 official receipts instead of sending the bytes to temporary hosting', async t => {
+  mockImageFileReader(t)
+  const now=Date.UTC(2026,11,9,7)
+  t.mock.method(Date,'now',()=>now)
+  const source='https://38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com/preview.png?X-Amz-Date=20261209T060000Z&X-Amz-Expires=86400&X-Amz-Signature=original'
+  let calls=0
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls++;assert.equal(String(url),'https://www.hfsyapi.cn/v1/files/image-upload')
+    return Response.json({success:true,data:{url:source}})
+  })
+  const image=new Blob([Buffer.from('89504e470d0a1a0a','hex')],{type:'image/png'})
+  assert.equal(await api.publishHfsyReferenceImage({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key'},image),source)
+  assert.equal(calls,1)
+})
+
+test('invalid reference URLs preserve the failed task ID and never resubmit generation', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => { calls++; throw new Error('must not retry') })
+  await assert.rejects(api.resumeHfsyVideoTask({ baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'mock', model: 'wan-3.0-480' }, 'failed-url', {}, { data: { status: 'failed', fail_reason: 'Invalid URL' } }), error => {
+    assert.equal(error.requestId, 'failed-url')
+    assert.match(error.message, /无法读取参考素材链接/)
+    assert.match(error.detail, /不会自动重试/)
+    return true
+  })
+  assert.equal(calls, 0)
+})
+
+test('HFSY Nano Banana 3 variants use verified native pixel tables including 8K', async t => {
+ const bodies=[]
+ t.mock.method(globalThis,'fetch',async(url,init)=>{assert.match(String(url),/\/image\/create$/);bodies.push(JSON.parse(init.body));return Response.json({status:'completed',images:[{url:'https://file.hfsyapi.cn/nano.png'}]})})
+ for(const [model,resolution,size] of [['nano-banana-3','4K','3840x2160'],['nano-banana-3-8k','8K','7680x4320']]) {
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model}
+  assert.equal(api.getHfsyImageCapabilities(settings.baseUrl,model).images,14)
+  await api.generateRemoteImages(settings,{prompt:'巴士',count:1,aspectRatio:'16:9',resolution,referenceImages:['https://cdn.example.test/reference.png']})
+  assert.equal(bodies.at(-1).size,size);assert.deepEqual(bodies.at(-1).reference_images,['https://cdn.example.test/reference.png'])
+ }
+ assert.equal(api.getHfsyImageCapabilities('https://www.hfsyapi.cn/v1','nano-banana-3').resolutions.includes('8K'),false)
+})
+
+test('local reference images use the same-origin bridge after official signed hosting', async t => {
+ mockImageFileReader(t)
+ browserGlobal(t,'window',{location:{href:'http://localhost/'},setTimeout,clearTimeout})
+ const calls=[],image=new Blob([Buffer.from('89504e470d0a1a0a','hex')],{type:'image/png'})
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  calls.push(String(url))
+  if(String(url).endsWith('/files/image-upload'))return Response.json({success:true,data:{url:`https://official.oss.aliyuncs.com/ref.png?Expires=${Math.floor(Date.now()/1000)+3600}&Signature=keep`}})
+  assert.equal(String(url),'/hfsy-reference-relay')
+  assert.deepEqual(Buffer.from(await init.body.arrayBuffer()),Buffer.from(await image.arrayBuffer()))
+  return Response.json({url:'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets?id=stored'},{status:201})
+ })
+ const url=await api.publishHfsyReferenceImage({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-only'},image)
+ assert.equal(url.endsWith('?id=stored'),true)
+ assert.deepEqual(calls,['/hfsy/v1/files/image-upload','/hfsy-reference-relay'])
+ assert.equal(resolveDesktopProviderRequest('/hfsy-reference-relay',{method:'POST'}).url.href,'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+})
+
+test('HFSY refuses failed, malformed and nonpublic upload receipts without retrying elsewhere', async (t) => {
+  mockImageFileReader(t)
+  let calls = 0, nextResponse
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return nextResponse() })
+  const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'private-key' }
+  const image = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' })
+  for (const receipt of [
+    { success: false, message: 'private-key denied' },
+    { success: true, data: { url: 'https://127.0.0.1/private.png' } },
+    { success: true, data: { url: 'http://cdn.example.test/insecure.png' } },
+    { success: true, data: {} },
+  ]) {
+    nextResponse = () => Response.json(receipt)
+    await assert.rejects(api.uploadHfsyImage(settings, image), error => error.message === 'HFSY 图床上传失败' && !error.detail.includes(settings.apiKey))
+  }
+  nextResponse = () => new Response('not JSON', { status: 502 })
+  await assert.rejects(api.uploadHfsyImage(settings, image), /上传失败/)
+  assert.equal(calls, 5)
+  const controller = new AbortController(); controller.abort()
+  await assert.rejects(api.uploadHfsyImage(settings, image, controller.signal), { name: 'AbortError' })
+  await assert.rejects(api.uploadHfsyImage({ baseUrl: 'https://api.openai.com/v1', apiKey: 'other-vendor-key' }, image), /上传失败/)
+  await assert.rejects(api.uploadHfsyImage(settings, { size: 21 * 1024 ** 2 }), /上传失败/)
+  assert.equal(calls, 5)
+})
+
+test('HFSY image hosting prefers official, then uses the temporary service only on failure', async t => {
+  mockImageFileReader(t)
+  const image = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' })
+  const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test-key' }
+  const events = [], officialUrl = 'https://cdn.example.test/official.png'
+  const backupUrl = 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets?id=test'
+  let failOfficial = false
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    events.push(String(url))
+    if (String(url).endsWith('/files/image-upload')) return failOfficial ? Response.json({ success: false, message: 'unavailable' }, { status: 503 }) : Response.json({ success: true, data: { url: officialUrl } })
+    assert.equal(String(url), 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+    assert.equal(new Headers(init.headers).get('Content-Type'), 'image/png')
+    assert.deepEqual(Buffer.from(await init.body.arrayBuffer()), Buffer.from(await image.arrayBuffer()))
+    return Response.json({ url: backupUrl }, { status: 201 })
+  })
+  const first = await api.uploadHfsyImageWithFallback(settings, image)
+  assert.equal(first.url, officialUrl); assert.equal(first.hosting, 'official'); assert.equal(events.length, 1)
+  failOfficial = true
+  const second = await api.uploadHfsyImageWithFallback(settings, image, undefined, 'ref.png', () => events.push('fallback'))
+  assert.equal(second.url, backupUrl); assert.equal(second.hosting, 'temporary')
+  assert.ok(Date.parse(second.expiresAt) > Date.now() + 3 * 60 * 60 * 1000)
+  assert.deepEqual(events.slice(1), ['https://www.hfsyapi.cn/v1/files/image-upload', 'fallback', 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets'])
+})
+
+test('HFSY image hosting does not use backup for cancellation, invalid local files or rejected credentials', async t => {
+  mockImageFileReader(t)
+  const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test-key' }
+  const image = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' })
+  const requests = [], controller = new AbortController()
+  let rejectCredentials = true
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(String(url))
+    if (rejectCredentials) return Response.json({ message: 'invalid key' }, { status: 401 })
+    controller.abort(); throw controller.signal.reason
+  })
+  await assert.rejects(api.uploadHfsyImageWithFallback(settings, image), error => error.status === 401)
+  rejectCredentials = false
+  await assert.rejects(api.uploadHfsyImageWithFallback(settings, image, controller.signal), { name: 'AbortError' })
+  await assert.rejects(api.uploadHfsyImageWithFallback(settings, { size: 0 }), /上传失败/)
+  assert.deepEqual(requests, ['https://www.hfsyapi.cn/v1/files/image-upload', 'https://www.hfsyapi.cn/v1/files/image-upload'])
+})
 
 test('official image ratio catalogs retain portrait and landscape ultrawide choices',()=>{
   for(const [baseUrl,model] of [['https://ark.cn-beijing.volces.com/api/v3','doubao-seedream-5-5-261028'],['https://www.hfsyapi.cn/v1','seedream-5.5']]){
@@ -96,17 +354,38 @@ test('refreshing authenticated HFSY models removes retired families from both ac
   assert.ok(models.every(x=>x.capability==='video'))
 })
 
+test('HFSY reconciles both plaza hosts with account availability without reviving public-only models',async t=>{
+ const seen=[]
+ const row=(model_name,tags)=>({model_name,tags,enable_groups:['default'],supported_endpoint_types:['openai']})
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  seen.push(String(url))
+  if(String(url).includes('/api/pricing')){
+   assert.equal(new Headers(init.headers).has('Authorization'),false)
+   return Response.json({success:true,data:String(url).includes('apigo.')?[row('seed-audio-1.5','音频'),row('retired-public-only','视频')]:[row('sd-2.5-1080-nv',undefined)]})
+  }
+  return Response.json({data:[{id:'sd-2.5-1080-nv'},{id:'seed-audio-1.5'},{id:'gpt-image-2'}]})
+ })
+ const models=await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'account-key'})
+ assert.equal(models.length,3)
+ assert.equal(models.find(m=>m.id==='seed-audio-1.5').capability,'audio')
+ assert.equal(models.find(m=>m.id==='sd-2.5-1080-nv').capability,'video')
+ assert.ok(models.some(m=>m.id==='gpt-image-2'))
+ assert.ok(!models.some(m=>m.id==='retired-public-only'))
+ assert.ok(seen.includes('https://www.hfsyapi.cn/api/pricing'))
+ assert.ok(seen.includes('https://apigo.hfsyapi.cn/api/pricing'))
+})
+
 test('video workflows expose editing only on verified connections across Seedance, WAN and native Grok families',async()=>{
   const composer=await import(asModule(await compile('./agentComposer.ts')))
   const families=[
-    ['https://www.hfsyapi.cn/v1','Doubao-Seedance-2.0',true,true],
-    ['https://api.hfsyapi.cn/v1','Doubao-Seedance-2.0-fast',true,true],
-    ['https://www.hfsyapi.cn/v1','Doubao-Seedance-2.5',true,true],
-    ['https://www.hfsyapi.cn/v1','sd-2-fast-480',true,true],
+    ['https://www.hfsyapi.cn/v1','Doubao-Seedance-2.0',false,true],
+    ['https://api.hfsyapi.cn/v1','Doubao-Seedance-2.0-fast',false,true],
+    ['https://www.hfsyapi.cn/v1','Doubao-Seedance-2.5',false,true],
+    ['https://www.hfsyapi.cn/v1','sd-2-fast-480',false,true],
     ['https://www.hfsyapi.cn/v1','sd-2.5-720',true,true],
-    ['https://ark.cn-beijing.volces.com/api/v3','doubao-seedance-2-0-260128',true,true],
-    ['https://ark.cn-beijing.volces.com/api/v3','doubao-seedance-2-5-260628',true,true],
-    ['https://www.hfsyapi.cn/v1','wan-3.0-720',true,true],
+    ['https://ark.cn-beijing.volces.com/api/v3','doubao-seedance-2-0-260128',false,true],
+    ['https://ark.cn-beijing.volces.com/api/v3','doubao-seedance-2-5-260628',false,true],
+    ['https://www.hfsyapi.cn/v1','wan-3.0-720',false,true],
     ['https://api.x.ai/v1','grok-imagine-video',true,false],
     ['https://api.x.ai/v1','grok-imagine-video-1.5',false,true],
     ['https://api.apimart.ai/v1','seedance-2.5',false,true],
@@ -123,45 +402,21 @@ test('video workflows expose editing only on verified connections across Seedanc
   }
 })
 
-test('WAN and Seedance editing preserve the original video URL and use documented media fields', async (t) => {
-  const bodies=[]
-  const original='https://cdn.example.test/original.mp4?signature=original'
-  const helper='https://cdn.example.test/coat.png'
-  t.mock.method(globalThis,'fetch',async(_url,init={})=>{
-    if(init.method==='POST') {
-      bodies.push(JSON.parse(init.body))
-      return Response.json({id:'completed-edit',status:'completed',result_url:'https://cdn.example.test/edited.mp4',content:{video_url:'https://cdn.example.test/edited.mp4'}})
-    }
-    return new Response('edited bytes',{headers:{'content-type':'video/mp4'}})
-  })
-  const cases=[
-    {baseUrl:'https://www.hfsyapi.cn/v1',model:'wan-3.0-720',marker:'@video1'},
-    {baseUrl:'https://www.hfsyapi.cn/v1',model:'sd-2.5-720',marker:'@video1'},
-    {baseUrl:'https://www.hfsyapi.cn/v1',model:'Doubao-Seedance-2.0',marker:'视频1'},
-    {baseUrl:'https://ark.cn-beijing.volces.com/api/v3',model:'doubao-seedance-2-0-260128',marker:'视频1'},
-  ]
-  for(const {marker,...settings} of cases) {
-    const logs=[]
-    const result=await api.generateRemoteVideo({...settings,apiKey:'fake-test-key'},{prompt:'只把外套换成红色',seconds:5,size:'1280x720',aspectRatio:'16:9',resolution:'720p',mode:'video_edit',referenceVideos:[original],referenceImages:[helper],captureAdminLog:entry=>logs.push(entry)})
-    assert.equal(await result.blob.text(),'edited bytes')
-    const body=bodies.at(-1)
-    const prompt=body.prompt??body.content.find(x=>x.type==='text').text
-    assert.ok(prompt.includes(`严格编辑${marker}`))
-    assert.match(prompt,/未要求修改.*尽量保持原样/)
-    assert.match(prompt,/只把外套换成红色/)
-    if(body.content) {
-      assert.deepEqual(body.content.filter(x=>x.type==='video_url'),[{type:'video_url',video_url:{url:original},role:'reference_video'}])
-      assert.deepEqual(body.content.filter(x=>x.type==='image_url'),[{type:'image_url',image_url:{url:helper},role:'reference_image'}])
-    } else {
-      assert.deepEqual(body.videos,[original]);assert.deepEqual(body.images,[helper])
-      assert.equal('mode' in body,false)
-    }
-    assert.equal(JSON.parse(logs[0].requestJson).mode,'video_edit')
-  }
-  const rules=api.videoReferenceRules('https://www.hfsyapi.cn/v1','wan-3.0-720')
-  assert.deepEqual(rules.media({kind:'video',publicUrl:original}).seconds,[3,10])
-  assert.deepEqual(rules.media({kind:'video',publicUrl:original}).side,[720,2160])
-  assert.equal(rules.totals.maxVideoSeconds,15)
+test('HFSY editing uses explicit mode and video_url, without submitting reference generation', async t => {
+ const bodies=[],original='https://cdn.example.test/original.mp4?signature=original',helper='https://cdn.example.test/coat.png'
+ t.mock.method(globalThis,'fetch',async(url,init={})=>{if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'edit-one',status:'completed',video_url:original,result_url:'https://cdn.example.test/edited.mp4'})}assert.ok(!String(url).includes('original.mp4'));return new Response('video',{headers:{'content-type':'video/mp4'}})})
+ for(const model of ['sd-2.5-1080','sd-2.5-720','sd-2.5-flash-720-fixed']) {
+  await api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test',model},{prompt:'只把外套换成红色',mode:'video_edit',seconds:6,sourceSeconds:6,size:'16:9',referenceVideo:original,referenceImages:[helper]})
+  const body=bodies.at(-1);assert.equal(body.mode,'edit');assert.equal(body.video_url,original);assert.deepEqual(body.images,[helper]);assert.equal('videos' in body,false)
+ }
+ await api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test',model:'sd-2.5-720'},{prompt:'把原片所有巴士换为 @image1 的紫色巴士；@image2 为确认效果。',mode:'video_edit',seconds:7,sourceSeconds:6.687,size:'16:9',referenceVideo:original,referenceImages:[helper,'https://cdn.example.test/preview.png']})
+ assert.equal(bodies.at(-1).duration,7)
+ assert.ok(bodies.at(-1).prompt.startsWith('把原片所有巴士换为 @image1 的紫色巴士；@image2 为确认效果。'))
+ assert.ok(!bodies.at(-1).prompt.includes('只作为本次修改的辅助参考'))
+ assert.deepEqual(bodies.at(-1).images,[helper,'https://cdn.example.test/preview.png'])
+ const before=bodies.length
+ await assert.rejects(api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test',model:'sd-2.5-1080'},{prompt:'换衣服',mode:'video_edit',seconds:10,sourceSeconds:6.687,size:'16:9',referenceVideo:original}),{detail:/时长与原视频一致/})
+ assert.equal(bodies.length,before)
 })
 
 test('unsupported editing and invalid original clips are rejected before any provider request', async (t) => {
@@ -174,7 +429,7 @@ test('unsupported editing and invalid original clips are rejected before any pro
     [{baseUrl:'https://api.apiyi.com/v1',model:'wan2.7-videoedit'},{referenceVideos:[source]},/尚未接通视频编辑/],
     [{baseUrl:'https://www.hfsyapi.cn/v1',model:'sd-2.5-720'},{},/只接受 1 段/],
     [{baseUrl:'https://www.hfsyapi.cn/v1',model:'sd-2.5-720'},{referenceVideos:[source,source+'2']},/只接受 1 段/],
-    [{baseUrl:'https://www.hfsyapi.cn/v1',model:'wan-3.0-720'},{referenceVideos:[source],firstFrame:'https://cdn.example.test/first.png'},/不能同时指定首尾帧/],
+    [{baseUrl:'https://www.hfsyapi.cn/v1',model:'sd-2.5-720'},{referenceVideos:[source],firstFrame:'https://cdn.example.test/first.png'},/不能同时指定首尾帧/],
     [{baseUrl:'https://api.x.ai/v1',model:'grok-imagine-video'},{referenceVideos:[source],referenceImages:['https://cdn.example.test/coat.png']},/最多接收 0 张/],
   ]) await assert.rejects(api.generateRemoteVideo({...settings,apiKey:'fake'}, {...options,...extra}),error=>reason.test(error.detail))
   assert.equal(requests,0)
@@ -462,7 +717,7 @@ test('HFSY catalogue includes account-enabled documented models beyond the publi
     return Response.json({ data: [{ id: 'gpt-image-2.6-flare' }, { id: 'wan-3.0-720' }, { id: 'retired-unrecognized-id' }] })
   })
   const result = await api.fetchRemoteModels({ baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test' })
-  assert.deepEqual(result.map(({ id, capability }) => [id, capability]), [['gpt-image-2.6-flare', 'image'], ['wan-3.0-720', 'video']])
+  assert.deepEqual(result.map(({ id, capability }) => [id, capability]), [['gpt-image-2.6-flare', 'image'], ['retired-unrecognized-id', 'unknown'], ['wan-3.0-720', 'video']])
 })
 
 test('HFSY native images use documented pixel sizes, transparency and GET polling', async (t) => {
@@ -574,6 +829,39 @@ test('HFSY routes MiniMax, Kling and native Seedance using their own fields', as
   assert.equal(api.hfsyVideoLimits('wan-3.0-720').maxSeconds, 30)
 })
 
+test('HFSY Flash fixed uses its documented limits, native create/query and exclusive frame fields', async (t) => {
+  browserGlobal(t,'window',{setTimeout:(callback,delay)=>setTimeout(callback,delay<10_000?0:delay),clearTimeout})
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init={})=>{
+    calls.push({url:String(url),method:init.method??'GET',body:init.body&&JSON.parse(init.body)})
+    if(init.method==='POST')return Response.json({id:'fixed-task',status:'IN_PROGRESS'})
+    if(String(url).includes('video/query'))return Response.json({success:true,data:{id:'fixed-task',status:'completed',result_url:'https://cdn.example.test/fixed.mp4'}})
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'sd-2.5-flash-720-fixed'}
+  const options={prompt:'安静的风景',seconds:4,size:'16:9',aspectRatio:'16:9',mode:'text2video'}
+  const limits=api.hfsyVideoLimits(settings.model)
+  assert.deepEqual([limits.images,limits.videos,limits.audios,limits.prompt,limits.minSeconds,limits.maxSeconds],[10,5,5,10000,4,30])
+  assert.equal(api.isModelAutoEnabled({...settings,id:settings.model,name:settings.model,capability:'video'}),true)
+  await assert.rejects(api.generateRemoteVideo(settings,{...options,seconds:31}),{detail:/4–30/})
+  await assert.rejects(api.generateRemoteVideo(settings,{...options,aspectRatio:'21:9'}),{detail:/不支持/})
+  assert.equal(calls.length,0)
+  const result=await api.generateRemoteVideo(settings,options)
+  assert.equal(result.taskId,'fixed-task')
+  assert.deepEqual(calls.slice(0,2).map(x=>[x.url,x.method]),[['/hfsy/v1/video/create','POST'],['/hfsy/v1/video/query?id=fixed-task','GET']])
+  assert.deepEqual(calls[0].body,{model:settings.model,prompt:options.prompt,duration:4,ratio:'16:9',orientation:'landscape'})
+  calls.length=0
+  await api.generateRemoteVideo(settings,{...options,mode:'first_last_frame',firstFrame:'https://cdn.example.test/first.png',lastFrame:'https://cdn.example.test/last.png'})
+  assert.deepEqual(calls[0].body,{model:settings.model,prompt:options.prompt,duration:4,start_image_url:'https://cdn.example.test/first.png',end_image_url:'https://cdn.example.test/last.png'})
+  const rules=api.videoReferenceRules(settings.baseUrl,settings.model)
+  assert.equal(rules.totals.maxVideoSeconds,15)
+  assert.deepEqual(rules.media({kind:'video',publicUrl:'https://cdn.example.test/ref.mp4'}).seconds,[3,10])
+  assert.equal(api.videoReferenceRules(settings.baseUrl,'minimax-h3').frames,false)
+  assert.equal(api.hfsyVideoLimits('sd-2.5-4k').videos,0)
+  assert.equal(api.videoEditingCapabilities(settings.baseUrl,'sd-2.5-4k').supported,true)
+  assert.equal(api.hfsyVideoLimits('sd-2-vip-1080').videos,0)
+})
+
 test('Seedance 2.5 sends 21:9 for generation and adaptive for frame-based requests on Ark and HFSY', async (t) => {
   const bodies = []
   const resultUrl = 'https://cdn.example.test/result.mp4'
@@ -671,8 +959,10 @@ test('new vendor adapters use native video paths and archive the completed resul
 })
 
 test('vendor catalog supports Grok image requests and does not offer retired presets', async (t) => {
-  const { API_PROVIDER_PRESETS } = await import(providers)
-  assert.deepEqual(API_PROVIDER_PRESETS.slice(0, 2).map(({ id }) => id), ['grsai', 'hfsy'])
+  const { API_PROVIDER_PRESETS, API_PROVIDER_CHOICES } = await import(providers)
+  assert.deepEqual(API_PROVIDER_PRESETS.slice(0, 2).map(({ id }) => id), ['hfsy', 'grsai'])
+  assert.equal(API_PROVIDER_CHOICES.some(({ id }) => id === 'xai' || id === 'apimart'), false)
+  assert.equal(API_PROVIDER_CHOICES.find(({ id }) => id === 'grsai').featured, undefined)
   assert.equal(API_PROVIDER_PRESETS.some(({ id }) => id === 'evolink'), false)
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -808,7 +1098,7 @@ test('HFSY requires public media URLs before submitting a task', async (t) => {
   assert.equal(calls, 0)
 })
 
-test('HFSY can read a local reference through KV and the link expires automatically', async (t) => {
+test('legacy HFSY reference storage remains compatible and its links expire automatically', async (t) => {
   const endpoint = 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets'
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
   const objects = new Map()
@@ -841,7 +1131,8 @@ test('HFSY can read a local reference through KV and the link expires automatica
     throw new Error('Unexpected request')
   })
   const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test-key', model: 'sd-2-fast-720' }
-  const url = await api.publishHfsyReferenceImage(settings, new Blob([png], { type: 'image/png' }))
+  const uploaded = await route(new Request(endpoint, { method: 'POST', headers: { authorization: 'Bearer test-key', 'content-type': 'image/png', 'x-disylab-hfsy-base': settings.baseUrl }, body: png }))
+  const { url } = await uploaded.json()
   assert.equal(objects.size, 1)
   await api.generateRemoteVideo(settings, { prompt: 'test', seconds: 6, size: '1280x720', mode: 'image2video', firstFrame: url })
   assert.equal(submittedUrl, url)
@@ -1157,9 +1448,10 @@ test('archive reader routes existing Qixinai URLs through the relay and preserve
   assert.equal(await image.text(), await original.text())
 })
 
-test('R2 generated images and saved references use the media relay with the original signed URL',async t=>{
+for (const host of ['38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com', 'pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev']) {
+test(`R2 generated images and saved references use the media relay with the original signed URL: ${host}`,async t=>{
   browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
-  const source='https://38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com/image/result.png?X-Amz-Signature=test-only&X-Amz-Expires=3600'
+  const source=`https://${host}/image/result.png?X-Amz-Signature=test-only&X-Amz-Expires=3600`
   const calls=[]
   t.mock.method(globalThis,'fetch',async(url,init)=>{
     calls.push(String(url))
@@ -1173,6 +1465,27 @@ test('R2 generated images and saved references use the media relay with the orig
   assert.equal(image.url,relay)
   assert.equal(await (await api.readImageSourceBlob(source)).text(),'stored image')
   assert.deepEqual(calls.slice(1),[relay,relay])
+})
+}
+
+test('saved public R2 previews recover through the real relay and remain reusable without generation or upload', async t => {
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  const source='https://pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev/images/preview.png'
+  const relay=`/apiyi/media?url=${encodeURIComponent(source)}`
+  const bytes=Buffer.from('89504e470d0a1a0a','hex'),calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const path=String(url);calls.push(path)
+    assert.ok(!init?.method || init.method==='GET')
+    if(path===relay)return mediaRelay({request:new Request(new URL(path,'http://localhost'))})
+    assert.equal(path,source)
+    assert.equal(new Headers(init.headers).has('authorization'),false)
+    return new Response(bytes,{headers:{'content-type':'image/png'}})
+  })
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test',model:'gpt-image-2'}
+  const result=await api.readRecoverableImage({settings,sourceUrl:relay})
+  assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),bytes)
+  assert.equal(await api.publishHfsyReferenceImage(settings,result.sourceUrl),source)
+  assert.deepEqual(calls,[relay,source])
 })
 
 test('direct signed image retries never append cache-busting query parameters',async t=>{
@@ -1460,10 +1773,10 @@ test('reference rules report model limits with the actual image or video dimensi
   assert.equal(api.videoReferenceRules('https://api.x.ai/v1', 'grok-imagine-video-1.5').videos, 0)
 })
 
-test('HFSY Seedream 5.5 exposes 2K and six references and sends a native image request', async (t) => {
+test('HFSY Seedream 5.5 exposes 1K/2K and six references and sends a native image request', async (t) => {
   const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test', model: 'seedream-5.5' }
   const caps = api.getHfsyImageCapabilities(settings.baseUrl, settings.model)
-  assert.deepEqual(caps.resolutions, ['2K'])
+  assert.deepEqual(caps.resolutions, ['1K','2K'])
   assert.equal(caps.images, 6)
   assert.equal(api.imageReferenceRules(settings.baseUrl, settings.model).totals.maxImageBytes, 25 * 1024 ** 2)
   const requests = []
@@ -1482,18 +1795,127 @@ test('HFSY Seedream 5.5 exposes 2K and six references and sends a native image r
 })
 
 
+const hfsySeedream55Tiers = [
+  ['seedream-5.5-1.5k', '1.5K', { '1:1':'1536x1536', '16:9':'1920x1080', '21:9':'2268x972', '9:16':'1080x1920', '4:3':'1728x1296', '3:4':'1296x1728' }],
+  ['seedream-5.5-2k', '2K', { '1:1':'2048x2048', '16:9':'2560x1440', '21:9':'3024x1296', '9:16':'1440x2560', '4:3':'2304x1728', '3:4':'1728x2304' }],
+  ['seedream-5.5-3k', '3K', { '1:1':'2880x2880', '16:9':'3840x2160', '21:9':'4368x1872', '9:16':'2160x3840', '4:3':'3264x2448', '3:4':'2448x3264' }],
+]
+
+test('HFSY fixed Seedream 5.5 tiers expose their exact choices and stay separate in model discovery', async () => {
+  const { parseRemoteModelCatalog } = await import(catalog)
+  const models = parseRemoteModelCatalog({ data: hfsySeedream55Tiers.map(([id]) => ({ id })) })
+  assert.equal(models.length, 3)
+  for (const [model, resolution, sizes] of hfsySeedream55Tiers) {
+    const capabilities = api.getImageModelCapabilities('https://www.hfsyapi.cn/v1', model)
+    assert.deepEqual(capabilities.resolutions, [resolution])
+    assert.deepEqual(capabilities.ratios, Object.keys(sizes))
+    assert.deepEqual(capabilities.outputs, ['png'])
+    assert.deepEqual(capabilities.qualities, [])
+    assert.equal(capabilities.images, 6)
+    assert.equal(capabilities.customRatio, false)
+    assert.equal(api.isHfsySeedream55Model('https://www.hfsyapi.cn/v1', model), true)
+    assert.equal(api.isHfsySeedream55Model('https://other-provider.test/v1', model), false)
+    assert.equal(api.isModelAutoEnabled(models.find(({ id }) => id === model)), true)
+    const rules = api.imageReferenceRules('https://www.hfsyapi.cn/v1', model)
+    assert.equal(rules.count, 6)
+    assert.equal(rules.media({ kind: 'image', mediaId: 'local' }).upload, true)
+    assert.equal(rules.media({ kind: 'image', publicUrl: 'https://example.test/ref.png' }).upload, false)
+    const normalized = api.resolveImageModelOptions('https://www.hfsyapi.cn/v1', model, { aspectRatio:'3:2', resolution:'4K', detail:'high', output:'transparent-png' })
+    assert.equal(normalized.resolution, resolution)
+    assert.equal(normalized.aspectRatio, '4:3')
+    assert.equal(normalized.output, 'png')
+    assert.equal(normalized.detail, undefined)
+    assert.equal(api.getHfsyImageCapabilities('https://other-provider.test/v1', model), undefined)
+  }
+})
+
+test('HFSY fixed Seedream 5.5 tiers send all 18 documented pixel sizes through image/create', async (t) => {
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ url:String(url), method:init.method, auth:new Headers(init.headers).get('Authorization'), body:JSON.parse(init.body) })
+    return Response.json({ status:'completed', images:[{ url:'https://example.test/output.png' }] })
+  })
+  for (const [model, resolution, sizes] of hfsySeedream55Tiers) {
+    for (const [aspectRatio, size] of Object.entries(sizes)) {
+      const result = await api.generateRemoteImages({ baseUrl:'https://www.hfsyapi.cn/v1', apiKey:'mock', model }, { prompt:'draw', count:1, aspectRatio, resolution, detail:'high', output:'png' })
+      assert.equal(result[0].url, 'https://example.test/output.png')
+      assert.deepEqual(requests.at(-1), { url:'https://www.hfsyapi.cn/v1/image/create', method:'POST', auth:'Bearer mock', body:{ model, prompt:'draw', size } })
+    }
+  }
+  assert.equal(requests.length, 18)
+})
+
+test('HFSY fixed Seedream 5.5 tiers reject invalid prompts, excess references and undocumented outputs before uploading', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => { calls++; throw new Error('must not submit') })
+  for (const [model] of hfsySeedream55Tiers) {
+    const settings = { baseUrl:'https://www.hfsyapi.cn/v1', apiKey:'mock', model }
+    for (const [patch, detail] of [
+      [{ prompt:'  ' }, /1–5000/], [{ prompt:'字'.repeat(5001) }, /1–5000/],
+      [{ referenceImages:Array(7).fill('data:image/png;base64,iVBORw0KGgo=') }, /最多支持 6/],
+      [{ output:'transparent-png' }, /没有提供/], [{ output:'gif' }, /没有提供/],
+    ]) await assert.rejects(api.generateRemoteImages(settings, { prompt:'draw', count:1, ...patch }), { detail })
+  }
+  assert.equal(calls, 0)
+})
+
+test('HFSY fixed Seedream 5.5 tiers upload local references once, preserve reference order and poll only the accepted task', async (t) => {
+  mockImageFileReader(t)
+  browserGlobal(t, 'window', { setTimeout:(callback, delay) => setTimeout(callback, delay < 10_000 ? 0 : delay), clearTimeout })
+  const calls = [], taskIds = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (String(url).startsWith('data:')) return new Response(Buffer.from('89504e470d0a1a0a', 'hex'), { headers:{ 'Content-Type':'image/png' } })
+    calls.push({ url:String(url), method:init.method ?? 'GET', body:init.body && JSON.parse(init.body) })
+    if (String(url).endsWith('/files/image-upload')) return Response.json({ success:true, data:{ url:'https://cdn.example.test/hosted.png' } })
+    if (init.method === 'POST') return Response.json({ id:'task_seedream', status:'queued', images:[], error:null })
+    return Response.json({ id:'task_seedream', status:'completed', images:[{ url:'https://example.test/output.png', revised_prompt:'a drawing' }], error:null })
+  })
+  for (const [model, resolution, sizes] of hfsySeedream55Tiers) {
+    const offset = calls.length
+    const settings = { baseUrl:'https://www.hfsyapi.cn/v1', apiKey:'mock', model }
+    await api.generateRemoteImages(settings, { prompt:'draw', count:1, aspectRatio:'16:9', resolution:'4K', referenceImages:['https://example.test/existing.png', 'data:image/png;base64,iVBORw0KGgo='], onTaskId:id => taskIds.push(id) }).catch(error => assert.fail(error.detail || error.message))
+    const batch = calls.slice(offset)
+    assert.deepEqual(batch.map(({ url, method }) => [url, method]), [
+      ['/hfsy/v1/files/image-upload', 'POST'],
+      ['/hfsy/v1/image/create', 'POST'],
+      ['/hfsy/v1/image/query/task_seedream', 'GET'],
+    ])
+    assert.equal(batch[0].body.base64, 'iVBORw0KGgo=')
+    assert.deepEqual(batch[1].body, { model, prompt:'draw', size:sizes['16:9'], reference_images:['https://example.test/existing.png', 'https://cdn.example.test/hosted.png'] })
+    assert.equal(api.resolveImageModelOptions(settings.baseUrl, model, {}).resolution, resolution)
+  }
+  assert.deepEqual(taskIds, Array(3).fill('task_seedream'))
+})
+
+test('HFSY fixed Seedream 5.5 tiers stop before creation when hosting authentication fails', async (t) => {
+  mockImageFileReader(t)
+  browserGlobal(t, 'window', { setTimeout, clearTimeout })
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).startsWith('data:')) return new Response(Buffer.from('89504e470d0a1a0a', 'hex'), { headers:{ 'Content-Type':'image/png' } })
+    calls.push(String(url))
+    return Response.json({ error:{ message:'Invalid token' } }, { status:401 })
+  })
+  await assert.rejects(api.generateRemoteImages({ baseUrl:'https://www.hfsyapi.cn/v1', apiKey:'mock', model:'seedream-5.5-3k' }, { prompt:'draw', count:1, referenceImages:['data:image/png;base64,iVBORw0KGgo='] }), { detail:/生成尚未提交/ })
+  assert.deepEqual(calls, ['/hfsy/v1/files/image-upload'])
+})
+
 test('HFSY H3 preflight and relay accept JPEG bytes from old records with missing or incorrect MIME', async (t) => {
+  mockImageFileReader(t)
   const { checkReferenceMedia, imageMimeFromBytes } = await import(referenceMediaModule)
   const baseUrl = 'https://www.hfsyapi.cn/v1'
   const model = 'minimax-h3'
   const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0])
   const media = { kind: 'image', mediaId: 'old-image' }
-  const uploaded = 'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets?id=test'
+  const uploaded = 'https://media.example.test/official-reference.jpg'
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(new URL(url).pathname, '/hfsy/reference-assets')
-    assert.equal(new Headers(init.headers).get('Content-Type'), 'image/jpeg')
-    assert.deepEqual(new Uint8Array(await init.body.arrayBuffer()), bytes)
-    return Response.json({ url: uploaded }, { status: 201 })
+    assert.equal(String(url), 'https://www.hfsyapi.cn/v1/files/image-upload')
+    assert.equal(new Headers(init.headers).get('Content-Type'), 'application/json')
+    const body = JSON.parse(init.body)
+    assert.equal(body.mime_type, 'image/jpeg')
+    assert.deepEqual(new Uint8Array(Buffer.from(body.base64, 'base64')), bytes)
+    assert.equal(body.filename, 'reference.jpg')
+    return Response.json({ success: true, data: { url: uploaded } })
   })
   for (const type of ['', 'application/octet-stream', 'image/jpg', 'image/png']) {
     const stored = new Blob([bytes], { type })
@@ -1652,7 +2074,7 @@ test('Google Omni uploads the reference to Google Files and resumes the Interact
     throw new Error(`Unexpected URL ${url}`)
   })
   assert.equal(api.inferModelCapability(settings.model), 'video')
-  assert.equal(api.isModelAutoEnabled({ ...settings, id: settings.model, name: 'Omni', capability: 'video' }), true)
+  assert.equal(api.isModelAutoEnabled({ ...settings, id: settings.model, name: 'Omni', capability: 'video' }), false)
   assert.match(api.videoReferenceSettingsIssue(settings.baseUrl, settings.model, 'first_last_frame', 12, 0), /3 到 10 秒/)
   assert.match(api.videoReferenceSettingsIssue(settings.baseUrl, settings.model, 'all_reference', 12, 2), /最多可用 1 个/)
   assert.deepEqual(api.videoReferenceRules(settings.baseUrl, settings.model).media({ kind: 'video' }).seconds, [0, 3])
@@ -1831,6 +2253,107 @@ test('video download moves past a stuck body instead of staying at 100 percent f
   assert.equal(await blob.text(), 'complete-video')
   assert.equal(calls, 2)
 })
+
+test('generated-image download unwraps old relay links and falls back to the exact direct signed URL', async t => {
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  const source='https://file.hfsyapi.cn/result.png?signature=keep-this-value',calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    calls.push(String(url));assert.equal(init.cache,'no-store')
+    if(String(url).startsWith('/apiyi/media'))return new Response('relay unavailable',{status:502})
+    assert.equal(String(url),source)
+    return new Response(new Blob(['generated-image-bytes'],{type:'image/png'}))
+  })
+  const blob=await api.downloadGeneratedImageBlob(`/apiyi/media?url=${encodeURIComponent(source)}`,{attemptTimeoutMs:50})
+  assert.equal(await blob.text(),'generated-image-bytes')
+  assert.deepEqual(calls,[`/apiyi/media?url=${encodeURIComponent(source)}`,source])
+})
+
+test('generated-image download escapes an unresponsive body without waiting forever',async t=>{
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  let calls=0
+  t.mock.method(globalThis,'fetch',async()=>{
+    calls++
+    if(calls===1)return {ok:true,status:200,blob:()=>new Promise(()=>{})}
+    return new Response(new Blob(['complete-image'],{type:'image/png'}))
+  })
+  const image=await api.downloadGeneratedImageBlob('https://file.hfsyapi.cn/completed.png',{attemptTimeoutMs:10})
+  assert.equal(await image.text(),'complete-image');assert.equal(calls,2)
+})
+
+test('image recovery refreshes a completed task before reusing an expired image URL and never creates another task',async t=>{
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  const fresh='https://file.hfsyapi.cn/completed.png?signature=fresh',expired='https://file.hfsyapi.cn/completed.png?signature=expired',calls=[],saved=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const path=String(url);calls.push(path)
+    assert.notEqual(init?.method,'POST')
+    if(path.includes('/image/query/'))return Response.json({status:'completed',images:[{url:fresh}]})
+    assert.equal(path,`/apiyi/media?url=${encodeURIComponent(fresh)}`)
+    assert.equal(saved.length,1)
+    return new Response(new Blob(['recovered-image'],{type:'image/png'}))
+  })
+  const result=await api.readRecoverableImage({settings:{baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key',model:'gpt-image-2'},taskId:'task_already_paid',sourceUrl:expired,preferTask:true,onResultUrl:url=>{saved.push(url)}})
+  assert.equal(await result.blob.text(),'recovered-image')
+  assert.equal(result.taskId,'task_already_paid')
+  assert.equal(calls.some(url=>url.includes('signature%3Dexpired')||url.includes('signature=expired')),false)
+})
+
+test('image recovery retains the original result when a refreshed task returns an unusable CDN URL', async t => {
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  const original='https://file.hfsyapi.cn/original.png?signature=original'
+  const stale='https://file.hfsyapi.cn/stale.png?signature=stale'
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const path=String(url);calls.push(path);assert.notEqual(init?.method,'POST')
+    if(path.includes('/image/query/'))return Response.json({status:'completed',images:[{url:stale}]})
+    if(path.includes('stale.png'))return new Response('unavailable',{status:503})
+    assert.equal(path,`/apiyi/media?url=${encodeURIComponent(original)}`)
+    return new Response(new Blob(['original-image'],{type:'image/png'}))
+  })
+  const result=await api.readRecoverableImage({settings:{baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key',model:'gpt-image-2'},taskId:'already-paid',sourceUrl:original,preferTask:true})
+  assert.equal(result.sourceUrl,original)
+  assert.equal(await result.blob.text(),'original-image')
+  assert.equal(calls.filter(url=>url.includes('/image/query/')).length,1)
+})
+
+test('manual recovery downloads the saved receipt when refreshing the task query hangs', async t => {
+  browserGlobal(t,'window',{setTimeout(callback){return setTimeout(callback,0)},clearTimeout,location:{href:'http://localhost/'}})
+  let querySignal
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    calls.push(String(url));assert.notEqual(init?.method,'POST')
+    if(String(url).includes('/image/query/')) {querySignal=init.signal;return new Promise(()=>{})}
+    return new Response(new Blob(['saved-original'],{type:'image/png'}))
+  })
+  const result=await api.readRecoverableImage({settings:{baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key',model:'gpt-image-2'},taskId:'already-paid',sourceUrl:'https://file.hfsyapi.cn/original.png',preferTask:true,attemptTimeoutMs:10})
+  assert.equal(await result.blob.text(),'saved-original')
+  assert.equal(querySignal.aborted,true)
+  assert.equal(calls.length,2)
+})
+
+test('fresh image results download immediately without querying the task again', async t => {
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  let calls=0
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    calls++;assert.notEqual(init?.method,'POST');assert.equal(String(url).includes('/image/query/'),false)
+    return new Response(new Blob(['fresh-image'],{type:'image/png'}))
+  })
+  const result=await api.readRecoverableImage({settings:{baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-key',model:'gpt-image-2'},taskId:'already-paid',sourceUrl:'https://file.hfsyapi.cn/fresh.png'})
+  assert.equal(await result.blob.text(),'fresh-image');assert.equal(calls,1)
+})
+
+test('generated-image fallback does not forward provider credentials to a direct CDN request',async t=>{
+  browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
+  const source='https://www.qixinai.net/result.png',headers=[]
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const current=new Headers(init?.headers);headers.push(current)
+    if(String(url).startsWith('/apiyi/media'))return new Response('unavailable',{status:502})
+    assert.equal(String(url),source);assert.equal(current.has('authorization'),false);assert.equal(current.has('x-disylab-media-authorization'),false)
+    return new Response(new Blob(['image'],{type:'image/png'}))
+  })
+  await api.downloadGeneratedImageBlob(source,{authorization:'Bearer private-key'})
+  assert.equal(headers[0].get('x-disylab-media-authorization'),'Bearer private-key')
+  assert.equal(headers.at(-1).has('x-disylab-media-authorization'),false)
+})
 test('deadline covers hung response headers and respects explicit cancellation', async () => {
   const { withProviderDeadline } = await import(transport)
   let requestSignal
@@ -1877,6 +2400,24 @@ test('HFSY image jobs keep polling after hours and preserve explicit cancellatio
   await assert.rejects(api.resumeHfsyVideoTask({ ...settings, model: 'sd-2-mini-720' }, 'cancel-task', { signal: controller.signal }), { name: 'AbortError' })
 })
 
+test('recovering an accepted image task only queries the original task and never POSTs generation', async (t) => {
+  browserGlobal(t, 'window', { setTimeout(callback) { callback(); return 1 }, clearTimeout() {} })
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    requests.push(String(url)); assert.notEqual(init.method, 'POST')
+    return Response.json({ status: 'completed', images: [{ url: 'https://example.test/recovered.png' }] })
+  })
+  for (const baseUrl of ['https://provider.test/v1', 'https://www.hfsyapi.cn/v1', 'https://grsaiapi.com']) {
+    const result = await api.recoverGeneratedImageTask({ baseUrl, model: 'gpt-image-2', apiKey: 'test' }, 'original-task')
+    assert.equal(result[0].url, 'https://example.test/recovered.png')
+  }
+  assert.equal(requests.length, 3)
+  for (const url of requests) assert.ok(url.includes('original-task'))
+  await assert.rejects(api.recoverGeneratedImageTask({ baseUrl: 'https://provider.test/v1', model: 'image', apiKey: 'test' }, '../bad'), /编号无效/)
+  const controller = new AbortController(); controller.abort()
+  await assert.rejects(api.recoverGeneratedImageTask({ baseUrl: 'https://provider.test/v1', model: 'image', apiKey: 'test' }, 'task', controller.signal), { name: 'AbortError' })
+})
+
 test('HFSY task failures retain nested vendor codes and redact credentials in details', async () => {
   const failure = { status: 'FAILED', fail_reason: '暂时无法生成', data: { error: { message: 'insufficient_balance', code: 'BALANCE_NOT_ENOUGH' } }, api_key: 'private-test-key' }
   await assert.rejects(api.resumeHfsyVideoTask({ baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test', model: 'sd-2-mini-720' }, 'failed-task', {}, failure), error => {
@@ -1886,4 +2427,47 @@ test('HFSY task failures retain nested vendor codes and redact credentials in de
     assert.doesNotMatch(error.detail, /private-test-key/)
     return true
   })
+})
+
+test('HappyWan variants retain their documented asset counts, duration, image aggregate and audio support',()=>{
+ const base='https://www.hfsyapi.cn/v1'
+ for(const model of ['happywan-480','happywan-720','happywan-1080']){
+  const limits=api.hfsyVideoLimits(model),rules=api.videoReferenceRules(base,model)
+  assert.equal(limits.minSeconds,4);assert.equal(limits.maxSeconds,45);assert.equal(limits.images,50);assert.equal(limits.audios,10);assert.equal(limits.videos,10);assert.equal(limits.maxAssets,50)
+  assert.ok(limits.ratios.includes('21:9'));assert.equal(rules.totals.maxVideoSeconds,15);assert.equal(rules.totals.maxImageBytes,30*1024**2)
+  const clip=rules.media({kind:'video',url:'https://fixture/video.mp4',publicUrl:'https://fixture/video.mp4'});assert.deepEqual(clip.seconds,[3,10]);assert.equal(clip.maxMB,200)
+ }
+ const capabilities=api.getHfsyImageCapabilities(base,'seedream-5.5');assert.deepEqual(capabilities.resolutions,['1K','2K'])
+ assert.equal(api.getHfsyImageCapabilities(base,'gpt-image-2.6-flare').images,9)
+ assert.equal(api.getHfsyImageCapabilities(base,'gpt-image-2.5-sunburst').images,10)
+})
+
+test('HappyWan fixed NV validates before billing and preserves the official result URL',async t=>{
+ browserGlobal(t,'window',{setTimeout:(callback,delay)=>setTimeout(callback,delay<10000?0:delay),clearTimeout})
+ const calls=[];t.mock.method(globalThis,'fetch',async(url,init={})=>{calls.push({url:String(url),body:init.body&&JSON.parse(init.body)});if(init.method==='POST')return Response.json({id:'nv-task',status:'IN_PROGRESS'});if(String(url).includes('video/query'))return Response.json({success:true,data:{id:'nv-task',status:'completed',result_url:'https://official.example.test/output.mp4'}});return new Response('video',{headers:{'Content-Type':'video/mp4'}})})
+ for(const model of ['happywan-480-fixed-nv','happywan-720-fixed-nv','happywan-1080-fixed-nv']){
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model},base={prompt:'配合参考音乐连续运动',seconds:45,size:'16:9',aspectRatio:'16:9',mode:'all_reference',referenceAudios:['https://fixture/voice.wav']}
+  const limits=api.hfsyVideoLimits(model),rules=api.videoReferenceRules(settings.baseUrl,model)
+  assert.deepEqual([limits.images,limits.videos,limits.audios,limits.maxAssets,limits.maxSeconds],[50,0,10,50,45]);assert.equal(rules.frames,false)
+  assert.deepEqual(rules.media({kind:'image',publicUrl:'https://fixture/image.png'}),{types:['image/jpeg','image/png','image/webp','image/bmp'],maxMB:20,minSide:400})
+  assert.equal(rules.totals.maxImageBytes,undefined)
+  calls.length=0
+  for(const patch of [{seconds:46},{referenceVideos:['https://fixture/ref.mp4']},{referenceAudios:Array.from({length:11},(_,i)=>'https://fixture/'+i+'.wav')},{referenceImages:Array.from({length:50},(_,i)=>'https://fixture/'+i+'.png')},{aspectRatio:'21:9'}])await assert.rejects(api.generateRemoteVideo(settings,{...base,...patch}),error=>error.category==='platform')
+  assert.equal(calls.length,0)
+  const result=await api.generateRemoteVideo(settings,base)
+  assert.equal(result.sourceUrl,'https://official.example.test/output.mp4');assert.equal(result.taskId,'nv-task')
+  assert.deepEqual(calls[0].body,{model,prompt:base.prompt,duration:45,ratio:'16:9',orientation:'landscape',audios:base.referenceAudios})
+ }
+})
+
+test('HFSY recovery bypasses a stale query snapshot using another GET form without creating a task',async t=>{
+ browserGlobal(t,'window',{setTimeout:(callback,delay)=>setTimeout(callback,delay<10000?0:delay),clearTimeout})
+ const calls=[]
+ t.mock.method(globalThis,'fetch',async(url,init={})=>{
+  calls.push([String(url),init.method||'GET']);assert.notEqual(init.method,'POST')
+  if(String(url).includes('video/query')){assert.equal(init.cache,'no-store');return Response.json({data:{status:String(url).includes('/stale-task')?'completed':'processing',...(String(url).includes('/stale-task')?{result_url:'https://fixture/ready.mp4'}:{})}})}
+  return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+ })
+ const result=await api.resumeHfsyVideoTask({baseUrl:'https://www.hfsyapi.cn/v1',model:'happywan-720',apiKey:'mock'},'stale-task')
+ assert.equal(result.sourceUrl,'https://fixture/ready.mp4');assert.equal(result.taskId,'stale-task');assert.equal(calls.filter(([url])=>url.includes('video/query')).length,11)
 })

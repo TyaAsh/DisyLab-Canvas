@@ -11,8 +11,8 @@ export type ApiProviderPreset = {
 }
 
 export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
-  { id: 'grsai', name: 'GRS AI', badge: 'GR', baseUrl: 'https://grsai.dakka.com.cn/v1', detail: '文本 · 图像 · 视频', docsUrl: 'https://grsai.com/documents/chat', consoleUrl: 'https://grsai.com/', featured: true },
   { id: 'hfsy', name: 'HFSY API', badge: 'HF', baseUrl: 'https://www.hfsyapi.cn/v1', detail: '文本 · 图像 · 视频', consoleUrl: 'https://www.hfsyapi.cn/', docsUrl: 'https://www.hfsyapi.cn/docs/api', featured: true },
+  { id: 'grsai', name: 'GRS AI', badge: 'GR', baseUrl: 'https://grsai.dakka.com.cn/v1', detail: '文本 · 图像 · 视频', docsUrl: 'https://grsai.com/documents/chat', consoleUrl: 'https://grsai.com/' },
   { id: 'relayon', name: '万象 API', badge: 'RA', baseUrl: 'https://relayonapi.com/v1', detail: 'RelayOnAPI · 多模型聚合', consoleUrl: 'https://relayonapi.com/', docsUrl: 'https://relayonapi.com/docs' },
   { id: 'minimax', name: 'MiniMax 官方', badge: 'MM', baseUrl: 'https://api.minimaxi.com/v1', detail: '文本 · 海螺视频 · 语音', consoleUrl: 'https://platform.minimaxi.com/', docsUrl: 'https://platform.minimax.io/docs/api-reference/video-generation-v2-create' },
   { id: 'xai', name: 'xAI / Grok 官方', badge: 'xAI', baseUrl: 'https://api.x.ai/v1', detail: '文本 · 图像 · 视频', consoleUrl: 'https://console.x.ai/', docsUrl: 'https://docs.x.ai/' },
@@ -24,6 +24,9 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: 'runninghub', name: 'RunningHub', badge: 'RH', baseUrl: 'https://www.runninghub.ai/openapi/v1', detail: '工作流 · 媒体生成', docsUrl: 'https://www.runninghub.cn/runninghub-api-doc-cn/', consoleUrl: 'https://www.runninghub.ai/' },
   { id: 'custom', name: '自定义接口', badge: 'API', baseUrl: '', detail: '填写 OpenAI 兼容地址' },
 ]
+
+/** Providers offered by the connection picker. The registry also resolves saved connections. */
+export const API_PROVIDER_CHOICES = API_PROVIDER_PRESETS.filter(({ id }) => id !== 'xai' && id !== 'apimart')
 
 export function apiProviderForBase(baseUrl: string) {
   let host: string

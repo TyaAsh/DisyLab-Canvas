@@ -1,0 +1,2120 @@
+{
+  "checkedAt": "2026-12-08",
+  "models": {
+    "doubao-seedance-2.0": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：16:9、4:3、1:1、3:4、9:16、21:9、adaptive"
+        },
+        {
+          "name": "duration",
+          "description": "生成视频时长，可选 4～15 整数 或 -1 自动"
+        },
+        {
+          "name": "content[].image_url",
+          "description": "图片项，数量≤9张，总大小≤30 MB，建议单张图片大小≤20 MB。示例：{\"type\":\"image_url\",\"image_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_image\"}"
+        },
+        {
+          "name": "content[].video_url",
+          "description": "视频项，数量≤3条，单条2-15秒，大小≤200 MB，总时长≤15秒，必须搭配图片或视频。示例：{\"type\":\"video_url\",\"video_url\"{\"url\":\"xxxxx\"},\"role\":\"reference_video\"}"
+        },
+        {
+          "name": "content[].audio_url",
+          "description": "音频项，数量≤3条，单条2-15秒，大小≤15 MB，总时长≤15秒。示例：{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_audio\"}"
+        },
+        {
+          "name": "resolution",
+          "description": "分辨率，可选 480p、720p、1080p、4k"
+        }
+      ],
+      "notes": [
+        "提示词支持中文、英文；另支持西班牙语、印尼语、葡萄牙语、日语",
+        "素材放入 content，不支持 Base64。",
+        "素材上限 9 图片 + 3 视频 + 3 音频，总上限 15",
+        "音频不能单独提交，必须同时提供至少 1 张图片或 1 段视频"
+      ]
+    },
+    "doubao-seedance-2.0-fast": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：16:9、4:3、1:1、3:4、9:16、21:9、adaptive"
+        },
+        {
+          "name": "duration",
+          "description": "生成视频时长，可选 4～15 整数 或 -1 自动"
+        },
+        {
+          "name": "content[].image_url",
+          "description": "图片项，数量≤9张，总大小≤30 MB，建议单张图片大小≤20 MB。示例：{\"type\":\"image_url\",\"image_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_image\"}"
+        },
+        {
+          "name": "content[].video_url",
+          "description": "视频项，数量≤3条，单条2-15秒，大小≤200 MB，总时长≤15秒，必须搭配图片或视频。示例：{\"type\":\"video_url\",\"video_url\"{\"url\":\"xxxxx\"},\"role\":\"reference_video\"}"
+        },
+        {
+          "name": "content[].audio_url",
+          "description": "音频项，数量≤3条，单条2-15秒，大小≤15 MB，总时长≤15秒。示例：{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_audio\"}"
+        },
+        {
+          "name": "resolution",
+          "description": "分辨率，可选 480p、720p"
+        }
+      ],
+      "notes": [
+        "提示词支持中文、英文；另支持西班牙语、印尼语、葡萄牙语、日语",
+        "素材放入 content，不支持 Base64。",
+        "素材上限 9 图片 + 3 视频 + 3 音频，总上限 15",
+        "音频不能单独提交，必须同时提供至少 1 张图片或 1 段视频"
+      ]
+    },
+    "doubao-seedance-2.0-mini": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：16:9、4:3、1:1、3:4、9:16、21:9、adaptive"
+        },
+        {
+          "name": "duration",
+          "description": "生成视频时长，可选 4～15 整数 或 -1 自动"
+        },
+        {
+          "name": "content[].image_url",
+          "description": "图片项，数量≤9张，总大小≤30 MB，建议单张图片大小≤20 MB。示例：{\"type\":\"image_url\",\"image_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_image\"}"
+        },
+        {
+          "name": "content[].video_url",
+          "description": "视频项，数量≤3条，单条2-15秒，大小≤200 MB，总时长≤15秒，必须搭配图片或视频。示例：{\"type\":\"video_url\",\"video_url\"{\"url\":\"xxxxx\"},\"role\":\"reference_video\"}"
+        },
+        {
+          "name": "content[].audio_url",
+          "description": "音频项，数量≤3条，单条2-15秒，大小≤15 MB，总时长≤15秒。示例：{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_audio\"}"
+        },
+        {
+          "name": "resolution",
+          "description": "分辨率，可选 480p、720p"
+        }
+      ],
+      "notes": [
+        "提示词支持中文、英文；另支持西班牙语、印尼语、葡萄牙语、日语",
+        "素材放入 content，不支持 Base64。",
+        "素材上限 9 图片 + 3 视频 + 3 音频，总上限 15",
+        "音频不能单独提交，必须同时提供至少 1 张图片或 1 段视频"
+      ]
+    },
+    "doubao-seedance-2.5": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：16:9、4:3、1:1、3:4、9:16、21:9、adaptive"
+        },
+        {
+          "name": "duration",
+          "description": "生成视频时长，可选 4～15 整数 或 -1 自动"
+        },
+        {
+          "name": "content[].image_url",
+          "description": "图片项，数量≤30张，总大小≤30 MB，建议单张图片大小≤20 MB。示例：{\"type\":\"image_url\",\"image_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_image\"}"
+        },
+        {
+          "name": "content[].video_url",
+          "description": "视频项，数量≤10条，单条2-15秒，大小≤200 MB，总时长≤15秒，支持单音频上传。示例：{\"type\":\"video_url\",\"video_url\"{\"url\":\"xxxxx\"},\"role\":\"reference_video\"}"
+        },
+        {
+          "name": "content[].audio_url",
+          "description": "音频项，数量≤10条，单条2-15秒，大小≤15 MB，总时长≤15秒。示例：{\"type\":\"audio_url\",\"audio_url\":{\"url\":\"xxxxx\"},\"role\":\"reference_audio\"}"
+        },
+        {
+          "name": "resolution",
+          "description": "分辨率，可选 480p、720p、1080p"
+        }
+      ],
+      "notes": [
+        "提示词支持中文、英文；另支持西班牙语、印尼语、葡萄牙语、日语",
+        "素材放入 content，不支持 Base64。",
+        "素材上限 30 图片 + 10 视频 + 10 音频，总上限 50",
+        "音频支持单独提交"
+      ]
+    },
+    "gemini-3-pro-image-preview": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gemini-3.1-flash-image-preview": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 4 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 4 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.5": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.5-flare": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 10 张，总大小不超过 25M"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 10 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.5-sunburst": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 10 张，总大小不超过 25M"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 10 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.6": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.6-flare": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 9 张，总大小不超过 25M"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 9 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2.6-sunburst": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 9 张，总大小不超过 25M"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 9 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2pro": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 4 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 2k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 2k",
+        "图片上限 4 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "gpt-image-2pro-4k": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 4 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 2k、4k",
+        "图片上限 4 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "grok-imagine-video-1.5": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "landscape(16:9) / portrait(9:16)"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 5000字，占位图使用 @image1/@image2 "
+        },
+        {
+          "name": "duration",
+          "description": "仅支持 6, 10, 15（秒）"
+        },
+        {
+          "name": "images",
+          "description": "图片URL数组，2 - 7 张"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：16:9、9:16、4:3、3:4、3:2、2:3，不传时根据orientation自动推导"
+        },
+        {
+          "name": "size",
+          "description": "large / small，默认自适应"
+        }
+      ],
+      "notes": [
+        "传入视频 / 音频参考，请求参数携带 videos / audio 字段，会导致请求报错",
+        "duration 传入6、10、15以外的值",
+        "参考图⽚超出 2 - 7 张限制",
+        "orientation 参数未区分⼤⼩写"
+      ]
+    },
+    "happywan-1080": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 视频 + 10 音频（素材合计 ≤ 50）",
+        "时⻓必须在 4 - 45 秒区间"
+      ]
+    },
+    "happywan-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 视频 + 10 音频（素材合计 ≤ 50）",
+        "时⻓必须在 4 - 45 秒区间"
+      ]
+    },
+    "happywan-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 视频 + 10 音频（素材合计 ≤ 50）",
+        "时⻓必须在 4 - 45 秒区间"
+      ]
+    },
+    "minimax-h3": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 7000字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 5 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，单图大小 ≤ 20 MB，必须至少上传一张图片（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 7000 字",
+        "素材上限 9 图片 + 3 音频（必须至少上传一张图片）",
+        "时⻓必须在 5 - 15 秒区间"
+      ]
+    },
+    "mj_action": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤5000字（生成尺寸在文案中描述即可）"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张，总大小不超过 25M"
+        }
+      ],
+      "notes": [
+        "特别提醒：英文提示词精准度高",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字，生成尺寸需在文案中描述"
+      ]
+    },
+    "mj_blend": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤5000字（生成尺寸在文案中描述即可）"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张，总大小不超过 25M"
+        }
+      ],
+      "notes": [
+        "特别提醒：英文提示词精准度高",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字，生成尺寸需在文案中描述"
+      ]
+    },
+    "mj_describe": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤5000字（生成尺寸在文案中描述即可）"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张，总大小不超过 25M"
+        }
+      ],
+      "notes": [
+        "特别提醒：英文提示词精准度高",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字，生成尺寸需在文案中描述"
+      ]
+    },
+    "mj_imagine": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤5000字（生成尺寸在文案中描述即可）"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张，总大小不超过 25M"
+        }
+      ],
+      "notes": [
+        "特别提醒：英文提示词精准度高",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字，生成尺寸需在文案中描述"
+      ]
+    },
+    "muse-video": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、16:9"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，总大小不超过 30M，建议不大于 20M/张（支持格式：JPG/JPEG、PNG、GIF、WebP、HEIC、HEIF、AVIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，大小 ≤ 40 MB，时长 0 - 120 秒，必须能解析出有效时长（支持格式：MP4、MOV、WebM、3GP）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，大小 ≤ 40 MB（支持格式：MP3、WAV、M4A、OGG、FLAC、AAC、Opus）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 图片 + 视频 + 音频 ≤ 10（单个大小 ≤ 40 MB，合计大小 ≤ 100 MB）",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "muse_video": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、16:9"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 1 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，总大小不超过 30M，建议不大于 20M/张（支持格式：JPG/JPEG、PNG、GIF、WebP、HEIC、HEIF、AVIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，大小 ≤ 40 MB，时长 0 - 120 秒，必须能解析出有效时长（支持格式：MP4、MOV、WebM、3GP）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，大小 ≤ 40 MB（支持格式：MP3、WAV、M4A、OGG、FLAC、AAC、Opus）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 图片 + 视频 + 音频 ≤ 10（单个大小 ≤ 40 MB，合计大小 ≤ 100 MB）",
+        "时⻓必须在 1 - 30 秒区间"
+      ]
+    },
+    "nano-banana-2": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 4 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 4 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "nano-banana-2.1": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 4 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 4 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "nano-banana-pro": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 7 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2k、4k",
+        "图片上限 7 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "sd-2-fast-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-fast-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-mini-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-mini-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-1080": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-1080-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 音频（不支持上传视频）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-4k": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-4k-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 音频（不支持上传视频）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2-vip-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（如果上传了视频，必须上传至少 1 张图片）",
+        "时⻓必须在 4 - 15 秒区间"
+      ]
+    },
+    "sd-2.0-mini-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 5 - 15 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 9 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 3 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 3 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 9 图片 + 3 视频 + 3 音频（图片数量 + 视频数量 + 音频数量 ≤ 12）",
+        "时⻓必须在 5 - 15 秒区间"
+      ]
+    },
+    "sd-2.5-1080": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 视频 + 10 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-1080-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 音频（不支持视频素材）",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 视频 + 10 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-480-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 音频（不支持视频素材）",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-4k": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10视频 + 10 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-4k-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 音频（不支持上传视频）",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 10 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 视频 + 10 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-720-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 30 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 30 图片 + 10 音频（不支持视频素材）",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-flash-480": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 10 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 5 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 5 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 10 图片 + 5 视频 + 5 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-flash-720": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 10 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 5 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 5 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 10 图片 + 5 视频 + 5 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "sd-2.5-flash-720-fixed": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 10000 字，如有上传素材，必须@引用（参考@image1、@video1、@audio1）"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 10 张，总大小 ≤ 30 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 5 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 5 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 10000 字",
+        "素材上限 10 图片 + 5 视频 + 5 音频",
+        "时⻓必须在 4 - 30 秒区间"
+      ]
+    },
+    "seed-audio-1.5": {
+      "kind": "audio",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "旁白或音频生成提示词，上传素材必须@引用（参考@1、@2）"
+        },
+        {
+          "name": "images",
+          "description": "图片 URL 数组，最多 1 张，最大 10 MiB（图片须单独使用）"
+        },
+        {
+          "name": "audios",
+          "description": "音频 URL 数组，最多 6 段，每段 2–30 秒且不超过 15 MiB，格式 MP3 或 WAV "
+        },
+        {
+          "name": "videos",
+          "description": "视频 URL 数组，最多 1 段，时长 4–360 秒且不超过 200 MiB，格式 MP4 或 MOV （可搭配参考音频）"
+        }
+      ],
+      "notes": [
+        "所有素材须使用可直接下载的 HTTP(S) 链接。",
+        "重试同一请求时沿用原请求体和原 Idempotency-Key。",
+        "同一个键提交不同内容会返回 HTTP 409。",
+        "图片参考须单独使用；视频参考可以搭配音频参考。"
+      ]
+    },
+    "seedream-5.0-pro": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 10 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K",
+        "图片上限 10 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "seedream-5.5": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2K（受模型生成限制，输出图片分辨率或存在偏差）"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1K、2K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "seedream-5.5-1.5k": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 1.5K（受模型生成限制，输出图片分辨率或存在偏差）"
+        }
+      ],
+      "notes": [
+        "尺寸可选 1.5K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "seedream-5.5-2k": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 2K（受模型生成限制，输出图片分辨率或存在偏差）"
+        }
+      ],
+      "notes": [
+        "尺寸可选 2K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "seedream-5.5-3k": {
+      "kind": "image",
+      "parameters": [
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 6 张"
+        },
+        {
+          "name": "size",
+          "description": "可选 3K（受模型生成限制，输出图片分辨率或存在偏差）"
+        }
+      ],
+      "notes": [
+        "尺寸可选 3K",
+        "图片上限 6 张",
+        "提示词不能为空，最⼤ 5000 字"
+      ]
+    },
+    "video-upscale": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "resolution",
+          "description": "视频分辨率， 可选720p、1080p、4k "
+        }
+      ],
+      "notes": [
+        "只能上传 1 条视频，最大200M",
+        "视频支持格式 MP4 / MOV",
+        "视频时⻓必须在 4 - 60 秒区间"
+      ]
+    },
+    "wan-3.0-1080": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "orientation",
+          "description": "横竖屏固定枚举值，landscape（16:9横屏)、portrait（9:16竖屏）"
+        },
+        {
+          "name": "ratio",
+          "description": "视频比例，可选值：9:16、3:4、1:1、4:3、16:9、21:9，不传时根据 orientation 自动推导"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 5000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 2 - 30 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 10 张，总大小 ≤ 25 MB，建议单张图片大小 ≤ 20 MB（支持格式：JPG、PNG、WebP、GIF）"
+        },
+        {
+          "name": "videos",
+          "description": "视频URL数组，数量 ≤ 5 条，单视频分辨率 720 px - 2160 px，时长 3 - 10 秒，大小 ≤ 200 MB，总时长 ≤15 秒（支持格式：MP4、MOV）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 5 条，大小 ≤ 15 MB，时长 3 - 10 秒，总时长 ≤ 15 秒（支持mp3、wav、m4a、aac、ogg、webm等常见音频格式）"
+        }
+      ],
+      "notes": [
+        "提示词上限 5000 字",
+        "素材上限 10 图片 + 5 视频 + 5 音频",
+        "时⻓必须在 2 - 30 秒区间"
+      ]
+    },
+    "happywan-480-fixed-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "可选 9:16、3:4、1:1、4:3、16:9（与当前模型广场共同确认的比例）"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，大小 ≤ 20 MB，短边 ≥ 400px，建议 720p 以上，清晰不糊（支持格式：JPG、JPEG、PNG、WEBP、BMP）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 45 秒，总时长 ≤ 45 秒（支持格式：WAV、MP3）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 音频",
+        "不支持上传视频，素材合计不超过 50",
+        "时⻓必须在 4 - 45 秒区间",
+        "按条计费，返回厂商原始结果链接；实际扣费以账号分组为准。"
+      ]
+    },
+    "happywan-720-fixed-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "可选 9:16、3:4、1:1、4:3、16:9（与当前模型广场共同确认的比例）"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，大小 ≤ 20 MB，短边 ≥ 400px，建议 720p 以上，清晰不糊（支持格式：JPG、JPEG、PNG、WEBP、BMP）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 45 秒，总时长 ≤ 45 秒（支持格式：WAV、MP3）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 音频",
+        "不支持上传视频，素材合计不超过 50",
+        "时⻓必须在 4 - 45 秒区间",
+        "按条计费，返回厂商原始结果链接；实际扣费以账号分组为准。"
+      ]
+    },
+    "happywan-1080-fixed-nv": {
+      "kind": "video",
+      "parameters": [
+        {
+          "name": "ratio",
+          "description": "可选 9:16、3:4、1:1、4:3、16:9（与当前模型广场共同确认的比例）"
+        },
+        {
+          "name": "prompt",
+          "description": "≤ 15000 字，⽀持@资源引用"
+        },
+        {
+          "name": "duration",
+          "description": " 生成视频时长，可选 4 - 45 秒整数"
+        },
+        {
+          "name": "images",
+          "description": "图⽚URL数组，数量 ≤ 50 张，大小 ≤ 20 MB，短边 ≥ 400px，建议 720p 以上，清晰不糊（支持格式：JPG、JPEG、PNG、WEBP、BMP）"
+        },
+        {
+          "name": "audios",
+          "description": "音频URL数组，数量 ≤ 10 条，大小 ≤ 15 MB，时长 3 - 45 秒，总时长 ≤ 45 秒（支持格式：WAV、MP3）"
+        }
+      ],
+      "notes": [
+        "提示词上限 15000 字",
+        "素材上限 50 图片 + 10 音频",
+        "不支持上传视频，素材合计不超过 50",
+        "时⻓必须在 4 - 45 秒区间",
+        "按条计费，返回厂商原始结果链接；实际扣费以账号分组为准。"
+      ]
+    },
+    "nano-banana-3": {
+      "kind": "image",
+      "checkedAt": "2026-12-09",
+      "sourceUrl": "https://www.hfsyapi.cn/docs/api?model=nano-banana-3",
+      "parameters": [
+        {
+          "name": "model",
+          "description": "取值 nano-banana-3"
+        },
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 14 张（建议 ≤ 4 张）"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k"
+        }
+      ],
+      "sizeTable": [
+        {
+          "ratio": "auto",
+          "size": "auto",
+          "size2k": "auto",
+          "size4k": "auto"
+        },
+        {
+          "ratio": "1:1",
+          "size": "1024x1024",
+          "size2k": "2048x2048",
+          "size4k": "2880x2880"
+        },
+        {
+          "ratio": "5:4",
+          "size": "1040x832",
+          "size2k": "2080x1664",
+          "size4k": "3200x2560"
+        },
+        {
+          "ratio": "9:16",
+          "size": "720x1280",
+          "size2k": "1152x2048",
+          "size4k": "2160x3840"
+        },
+        {
+          "ratio": "16:9",
+          "size": "1280x720",
+          "size2k": "2048x1152",
+          "size4k": "3840x2160"
+        },
+        {
+          "ratio": "4:3",
+          "size": "1024x768",
+          "size2k": "2048x1536",
+          "size4k": "3264x2448"
+        },
+        {
+          "ratio": "3:2",
+          "size": "1008x672",
+          "size2k": "2016x1344",
+          "size4k": "3504x2336"
+        },
+        {
+          "ratio": "4:5",
+          "size": "832x1040",
+          "size2k": "1664x2080",
+          "size4k": "2560x3200"
+        },
+        {
+          "ratio": "3:4",
+          "size": "768x1024",
+          "size2k": "1536x2048",
+          "size4k": "2448x3264"
+        },
+        {
+          "ratio": "2:3",
+          "size": "672x1008",
+          "size2k": "1344x2016",
+          "size4k": "2336x3504"
+        },
+        {
+          "ratio": "21:9",
+          "size": "1344x576",
+          "size2k": "2016x864",
+          "size4k": "3696x1584"
+        },
+        {
+          "ratio": "8:1",
+          "size": "1408x176",
+          "size2k": "2048x256",
+          "size4k": "3840x480"
+        },
+        {
+          "ratio": "4:1",
+          "size": "1280x320",
+          "size2k": "2048x512",
+          "size4k": "3840x960"
+        },
+        {
+          "ratio": "1:4",
+          "size": "320x1280",
+          "size2k": "512x2048",
+          "size4k": "960x3840"
+        },
+        {
+          "ratio": "1:8",
+          "size": "176x1408",
+          "size2k": "256x2048",
+          "size4k": "480x3840"
+        }
+      ],
+      "notes": [
+        "最多 14 张参考图；提示词最多 5000 字。"
+      ]
+    },
+    "nano-banana-3-8k": {
+      "kind": "image",
+      "checkedAt": "2026-12-09",
+      "sourceUrl": "https://www.hfsyapi.cn/docs/api?model=nano-banana-3-8k",
+      "parameters": [
+        {
+          "name": "model",
+          "description": "取值 nano-banana-3-8k"
+        },
+        {
+          "name": "prompt",
+          "description": "图片描述文案，不能为空，最⼤ 5000 字"
+        },
+        {
+          "name": "reference_images",
+          "description": "图片 URL 数组，最多 14 张（建议 ≤ 4 张）"
+        },
+        {
+          "name": "size",
+          "description": "可选 1K、2k、4k、8k"
+        }
+      ],
+      "sizeTable": [
+        {
+          "ratio": "auto",
+          "size": "auto",
+          "size2k": "auto",
+          "size4k": "auto",
+          "size8k": "auto"
+        },
+        {
+          "ratio": "1:1",
+          "size": "1024x1024",
+          "size2k": "2048x2048",
+          "size4k": "2880x2880",
+          "size8k": "5760x5760"
+        },
+        {
+          "ratio": "5:4",
+          "size": "1040x832",
+          "size2k": "2080x1664",
+          "size4k": "3200x2560",
+          "size8k": "6400x5120"
+        },
+        {
+          "ratio": "9:16",
+          "size": "720x1280",
+          "size2k": "1152x2048",
+          "size4k": "2160x3840",
+          "size8k": "4320x7680"
+        },
+        {
+          "ratio": "16:9",
+          "size": "1280x720",
+          "size2k": "2048x1152",
+          "size4k": "3840x2160",
+          "size8k": "7680x4320"
+        },
+        {
+          "ratio": "4:3",
+          "size": "1024x768",
+          "size2k": "2048x1536",
+          "size4k": "3264x2448",
+          "size8k": "6528x4896"
+        },
+        {
+          "ratio": "3:2",
+          "size": "1008x672",
+          "size2k": "2016x1344",
+          "size4k": "3504x2336",
+          "size8k": "7008x4672"
+        },
+        {
+          "ratio": "4:5",
+          "size": "832x1040",
+          "size2k": "1664x2080",
+          "size4k": "2560x3200",
+          "size8k": "5120x6400"
+        },
+        {
+          "ratio": "3:4",
+          "size": "768x1024",
+          "size2k": "1536x2048",
+          "size4k": "2448x3264",
+          "size8k": "4896x6528"
+        },
+        {
+          "ratio": "2:3",
+          "size": "672x1008",
+          "size2k": "1344x2016",
+          "size4k": "2336x3504",
+          "size8k": "4672x7008"
+        },
+        {
+          "ratio": "21:9",
+          "size": "1344x576",
+          "size2k": "2016x864",
+          "size4k": "3696x1584",
+          "size8k": "7392x3168"
+        },
+        {
+          "ratio": "8:1",
+          "size": "1408x176",
+          "size2k": "2048x256",
+          "size4k": "3840x480",
+          "size8k": "7680x960"
+        },
+        {
+          "ratio": "4:1",
+          "size": "1280x320",
+          "size2k": "2048x512",
+          "size4k": "3840x960",
+          "size8k": "7680x1920"
+        },
+        {
+          "ratio": "1:4",
+          "size": "320x1280",
+          "size2k": "512x2048",
+          "size4k": "960x3840",
+          "size8k": "1920x7680"
+        },
+        {
+          "ratio": "1:8",
+          "size": "176x1408",
+          "size2k": "256x2048",
+          "size4k": "480x3840",
+          "size8k": "960x7680"
+        }
+      ],
+      "notes": [
+        "最多 14 张参考图；提示词最多 5000 字。"
+      ]
+    }
+  }
+}

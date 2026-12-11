@@ -1,4 +1,40 @@
+import { availableCanvasPosition, creationCandidatePositions, storyboardPanelPlacement } from './creationLayout'
+import { VideoRecreationDialog, type VideoRecreationHandle } from './VideoRecreationDialog'
+import { AudioCanvasNode, AudioNodeEditor, AudioNodeActions, type AudioNodeState } from './AudioCanvasNode'
+import { VideoUpscaleDialog } from './VideoUpscaleDialog'
+import { runMediaTask, seedAudioIssue, upscaleInputIssue, type MediaTaskRequest, type AudioProtocol } from './mediaTaskApi'
+import { publishHfsyReferenceAudio, validateAudioReferences, videoAudioRules, audioReferenceRuleText, audioMime, isAudioFile } from './audioReferences'
+import { emptyRecreationDraft, RECREATION_LIMITS, hasRecreationContent, mergeRecreationTaskRecords, recreationTaskSummary, requestsVideoRecreation, type RecreationAssetContext, type RecreationDraft, type RecreationTaskRecord, type RecreationTaskSummary } from './videoRecreation'
+import { recreationMediaCandidates, recoverRecreationMedia } from './videoRecreationRecovery'
+import { recreationCanvasAssets, type RecreationCanvasAsset } from './videoRecreationCanvas'
+import { reconcileRecreationGraph } from './videoRecreationGraph'
+import { currentRecreationSession, recreationScopeKey, storeRecreationSession } from './videoRecreationSessions'
+import { recreationAbsolutePosition } from './videoRecreationLayout'
+import { listRecreationTaskRecords, loadRecreationTaskRecord, saveRecreationTaskRecord } from './localDb'
+import { isVideoRecreationSkill, VIDEO_RECREATION_SKILL } from './skills/manifests/official/videoRecreation'
+import { getResolvedColorAppearance, subscribeColorAppearance } from './colorAppearance'
+import { OriginMutationQueue } from './originMutationQueue'
+import { AgentSelect } from './skill-ui/AgentSelect'
+import { CreationNodeHistory } from './CreationNodeHistory'
+import { AssetBriefFields } from './AssetBriefFields'
+import { AssetFolderSidebar } from './AssetFolderSidebar'
+import { HfsyHostingCheck } from './HfsyHostingCheck'
+import { assetFolderName, readAssetFolderList, unfileAssets, normalizeAssetTags, type AssetFolder } from './assetOrganization'
+import { StoryboardSequence } from './StoryboardSequence'
 import { ModelSpecsCard } from './skill-ui/ModelSpecsCard'
+import { ModelReferenceSpecs } from './ModelReferenceSpecs'
+import { creationRequest, appendTextVersion, assetBriefGuide, assetBriefReferenceGuide, runCandidateQueue, type CreationRequest, type TextVersion, type AssetBrief } from './creationHistory'
+import { deliveryZip, deliveryName, type DeliveryEntry } from './deliveryZip'
+import { readDocumentReference } from './documentReference'
+import { recoverGeneratedImageTask, uploadHfsyImageWithFallback, isHfsySeedream55Model } from './imageApi'
+import { ModelInformation, modelIntroduction, modelKeyFacts } from './ModelInformation'
+import { DirectorControls } from './DirectorToolbox'
+import { ImageNodePlaceholder } from './ImageNodePlaceholder'
+import { directorPrompt, serializeDirectorSettings, inheritDirectorSettings, directorSettingsFromRequest, type DirectorSettings } from './directorSettings'
+import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertStoryboardShotAfter, isStoryboardMedia, storyboardShotFromMedia, storyboardVideoNodeId, type Storyboard, type StoryboardShot } from './storyboardModel'
+import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
+import { videoTaskConsoleUrl } from './videoTaskWait'
+import { hfsyFixedWanMetadata, listedVideoCost } from './modelCatalog'
 import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, isRetiredProvider } from './providerCatalogSync'
 import { TextModelRecoveryDialog, type TextModelRecovery } from './TextModelRecoveryDialog'
 import { GenerationFailureDialog } from './GenerationFailureDialog'
@@ -12,32 +48,35 @@ import { rankTextModels, mainstreamTextModelIds, textModelFamily, runTextModelRe
  * SPDX-FileCopyrightText: 2026 DisyLab
  * SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
  */
-import { checkReferenceMedia, readReferenceMediaMetadata, referenceMediaIssue, type ReferenceMedia } from './referenceMediaValidation'
+import { checkReferenceMedia, readReferenceMediaMetadata, referenceMediaIssue, videoMimeFromBytes, imageMimeFromBytes, type ReferenceMedia } from './referenceMediaValidation'
 import { isSeedance25VideoModel, seedance25FollowsFirstFrame } from './imageApi'
 import { isDesktopApp } from './providerTransport'
 import { readVideoMetadata, videoFileType } from './videoReference'
 import { prepareMaskedImageEdit, type ImageEditPoint } from './imageEditMask'
 import { appendVideoVariant, selectedVideoVariant, videoVariantSelection, type PendingVideoResult, type VideoResultBinding, type VideoVariant } from './videoVersions'
 import { chooseDesktopStorage, desktopWorkspaceFile, readDesktopStorage, writeDesktopWorkspace } from './desktopStorage'
-import { API_PROVIDER_PRESETS, apiProviderForBase, customApiConsoleUrl, type ApiProviderPreset } from './apiProviders'
+import { API_PROVIDER_PRESETS, API_PROVIDER_CHOICES, apiProviderForBase, customApiConsoleUrl, type ApiProviderPreset } from './apiProviders'
 import { agentTurnMediaSpecs, agentMediaSpecs, agentRatioSequence, agentVideoDeliverables, agentVideoFrameRequests, bindAgentVideoFrames, continueAgentMediaReferences, resolveAgentMediaContinuation, resolveAgentVideoMode, agentDirectionLimit, reconcileAgentImagePlanSpecs, requestsAgentImageEdit, resolveAgentImageDraftSettings, agentVideoResultEntries } from './agent'
 import { agentWorkflowGuide, decideAgentMediaExecution, resolveAgentDirectionChoice, prepareAgentMessageEdit } from './agentInteraction'
 import { imageRegionPixels, inferAgentImageOperation, legacyStoryboardOperation, parseStoryboardRegions, videoFrameTimes, type AgentImageOperationDraft } from './agentImageOperations'
 import { JimengConnection } from './JimengConnection'
 import { isJimengCliBase, JIMENG_LOCAL_BASE, JIMENG_LOCAL_CREDENTIAL, jimengVideoRatios } from './jimengCli'
-import { createContext, Fragment, forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { createContext, Fragment, forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { GenerationRequestError, readRecoverableVideo, recoverGeneratedVideoTask, isRecoverableVideoError, normalizeOriginalImageBlob, readImageSourceBlob, publicImageSourceUrl, publishHfsyReferenceImage, publishHfsyVideoReferenceVideo, videoReferenceRules, videoReferenceSettingsIssue, videoModeLimits, supportsImageEditMask, imageReferenceRules, hfsyVideoLimits, isHfsyNativeSeedance, seedanceVideoDefaults, getImageModelCapabilities, getGrsaiVideoCapabilities, resolveImageModelOptions, type ImageOutput, type ImageQuality } from './imageApi'
+import { GenerationRequestError, aspectRatioErrorSummary, readRecoverableVideo, recoverGeneratedVideoTask, isRecoverableVideoError, normalizeOriginalImageBlob, readImageSourceBlob, publicImageSourceUrl, publishHfsyReferenceImage, publishHfsyVideoReferenceVideo, videoReferenceRules, videoReferenceSettingsIssue, videoModeLimits, supportsImageEditMask, imageReferenceRules, hfsyVideoLimits, isHfsyNativeSeedance, seedanceVideoDefaults, getImageModelCapabilities, getGrsaiVideoCapabilities, resolveImageModelOptions, type ImageOutput, type ImageQuality } from './imageApi'
 import { ImageOutputToggles } from './skill-ui/ImageOutputToggles'
 import { StorageDataManager } from './StorageDataManager'
 import type { StorageEntry, StorageInventory } from './storageInventory'
 import { uniqueImageRatios } from './imageParameterOptions'
 import { IMAGE_OUTPUT_LABELS, imageOutputIntent, inferImageOutput } from './imageOutputIntent'
-import { VideoReferenceAudioField } from './VideoReferenceAudioField'
+import { VideoReferenceAudioField, ReferenceAudioLibrary } from './VideoReferenceAudioField'
 import { VideoReferenceThumbnail, loadVideoThumbnailSource, showVideoThumbnailFrame } from './VideoReferenceThumbnail'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
+import { Map as MapIcon } from 'lucide-react'
+import { CanvasUtilities } from './CanvasUtilities'
+
 const LightingSpherePreview = lazy(() => import('./LightingSpherePreview'))
 import {
   ArrowLeft,
@@ -164,18 +203,18 @@ import { frontToBackCanvasLayers, moveCanvasLayer } from './canvasLayers'
 import { ImageSkillMenu } from './skill-ui/ImageSkillMenu'
 import { AgentSkillMenu } from './skill-ui/AgentSkillMenu'
 import { SkillFactory } from './skill-ui/SkillFactory'
-import { CompositeSkillWorkbench } from './skill-ui/CompositeSkillWorkbench'
 import { prepareImageSkill } from './skills/runner'
 import { renderSkillPrompt } from './skills/prompt'
 import { getFilmSkillShowcase, OFFICIAL_FILM_SKILLS } from './skills/manifests/official/film'
-import { filmRequestCounts, filmResolutionHeight, filmVideoProfile, generateFilmClips, isFilmImageModel, selectFilmResolution, type FilmCheckpoint, type FilmMediaKey, type FilmReview, type FilmReviewAnswer } from './skills/filmProduction'
+import { filmRequestCounts, filmResolutionHeight, filmVideoProfile, filmWholeDurationIssue, generateFilmClips, isFilmImageModel, selectFilmResolution, type FilmCheckpoint, type FilmMediaKey, type FilmReview, type FilmReviewAnswer } from './skills/filmProduction'
+import { withRecreationVideo } from './videoRecreationMedia'
+import { recreationWholeDurationIssue } from './videoRecreationWhole'
 import { assessFilmReply, requestsFilmConfirmation, resolveFilmDraft, skillConversationInstructions } from './skills/conversation'
 import { subscribeToSkillDeletion } from './skills/storage'
 import { skillKey } from './skills/types'
 import { editFilmClips, prepareFilmEditor } from './skills/filmEdit'
 import type { SkillManifest } from './skills/types'
 import { MULTI_GRID_SKILLS } from './skills/manifests/official/image'
-import { buildCompositeWorkflow, type CompositeWorkbenchConfig, type WorkflowTemplate } from './skills/compositeBlueprints'
 import { clearVideoReference, expandConnectedTextReferences, nodesWithGroupChildren, resolveVideoFrameSources } from './nodeReferences'
 import { fitVideoReferenceImage, planVideoReferenceImageFit, videoReferenceCropRatio, videoReferenceImagePolicy, mapVideoReferenceInputs, saveVideoReferenceInputSnapshot, videoReferenceOutputWarning, type VideoReferenceImageFit, type VideoReferenceInputSnapshot } from './videoReferenceImageFit'
 import { VideoReferenceFitControl } from './VideoReferenceFitControl'
@@ -187,8 +226,8 @@ import { LanguageSettings } from './i18n/LanguageSettings'
 import { OriginalText, useLocale } from './i18n/react'
 import { getIntlLocale, translateUi } from './i18n/core'
 import { VideoReferenceSnapshots } from './VideoReferenceSnapshots'
-import { fetchProviderCredits, fetchProviderModelPrices, fetchRemoteModels, fetchUsdToCnyRate, generateRemoteImages, generateRemoteText as requestRemoteText, generateRemoteVideo, isModelAutoEnabled, normalizeGenerationError, pickPreferredModelId, prepareReferenceImageForRequest, resolveProviderLabel, shouldAppendReferenceGuide, validateApiCredentials, type CurrencyRate, type GenerationAdminLog, type GenerationErrorCategory, type ProviderCredits, type ProviderModelPrice } from './imageApi'
-import { agentPaceGuide, agentReferencePurposeGuide, type AgentTurnOptions, type AgentWebReference } from './agent'
+import { fetchProviderCredits, fetchProviderModelPrices, fetchRemoteModels, fetchUsdToCnyRate, generateRemoteImages, generateRemoteText as requestRemoteText, generateRemoteVideo, isModelAutoEnabled, normalizeGenerationError, pickPreferredModelId, prepareReferenceImageForRequest, resolveProviderLabel, shouldAppendReferenceGuide, validateApiCredentials, type ApiRequestSettings, type CurrencyRate, type GenerationAdminLog, type GenerationErrorCategory, type ProviderCredits, type ProviderModelPrice } from './imageApi'
+import { agentPaceGuide, agentReferencePurposeGuide, type AgentTurnOptions } from './agent'
 import { buildAgentWebAnalysisPrompt, formatAgentWebReference, parseAgentWebAnalysis, readAgentReferencePage } from './agentWebReference'
 import { useProjectDialog } from './ProjectDialog'
 import type { PromptLibraryCase } from './PromptLibraryPanel'
@@ -225,7 +264,7 @@ function pickValidSelections(connections: ApiConnection[], previous: { selectedT
   return { selectedTextModel, selectedImageModel }
 }
 
-type NodeKind = 'text' | 'image' | 'upload' | 'video' | 'group'
+type NodeKind = 'text' | 'image' | 'upload' | 'video' | 'audio' | 'group'
 type CreatableNodeKind = Exclude<NodeKind, 'group'>
 type ImageAspectRatio = 'auto' | `${number}:${number}`
 type ImageResolution = import('./imageApi').ImageResolution
@@ -268,6 +307,7 @@ type ProjectContextMenuState = {
   projectId?: string
 }
 type ImageVariant = {
+  request?: CreationRequest
   sourceUrl?: string
   id: string
   url: string
@@ -284,13 +324,15 @@ type ReferencePreflight = {
   issue?: string
   kind: 'image' | 'video'
   imageFit?: VideoReferenceImageFit
+  outputSeconds?: number
 }
 
 async function checkGenerationReferences(input: ReferencePreflight, signal: AbortSignal) {
   if (input.issue) return input.issue
   const rules = input.kind === 'video' ? videoReferenceRules(input.base, input.model) : imageReferenceRules(input.base, input.model)
   const imageFit = await resolveVideoFrameFit(input, signal)
-  return checkReferenceMedia(input.entries, rules.media, async (id) => (await loadHistoryMedia(id))?.blob, signal, rules.totals,
+  const totals:{maxImageBytes?:number;maxVideoSeconds?:number}=rules.totals
+  return checkReferenceMedia(input.entries, rules.media, async (id) => (await loadHistoryMedia(id))?.blob, signal, input.kind==='video'&&resolveProviderLabel(input.base)==='HFSY'&&/^happywan-/.test(input.model)&&input.outputSeconds ? {...totals,maxVideoSeconds:Math.min(totals.maxVideoSeconds??Infinity,input.outputSeconds)} : totals,
     imageFit ? (metadata, limits) => {
       if (!metadata.width || !metadata.height) return metadata
       const plan = planVideoReferenceImageFit(metadata.width, metadata.height, limits, imageFit)
@@ -341,8 +383,26 @@ function useReferencePreflight(input?: ReferencePreflight) {
   return useReferencePreflights(input ? [input] : [])(input)
 }
 
-type CanvasNode = Node<{
+export type CanvasNode = Node<{
+  storyboard?: Storyboard
+  documentSource?: { name: string; importedAt: string; pages?: number; provider?: string; url?: string; remoteId?: string }
+  textVersions?: TextVersion[]
+  activeTextVersionId?: string
+  creationRequest?: CreationRequest
+  pendingCreationRequest?: CreationRequest
+  assetSourceId?: string
+  assetBrief?: AssetBrief
+  comparisonGroupId?: string
+  comparisonState?: 'pending' | 'running' | 'success' | 'failed' | 'interrupted'
+  comparisonError?: string
+  comparisonChosen?: boolean
+  latestComparisonGroupId?: string
+  comparisonEnabled?: boolean
+  hfsyHostedImage?: { url: string; mediaId?: string; sourceUrl?: string; uploadedAt: string; expiresAt?: string; hosting?: 'official' | 'temporary' }
+  comparisonModelKeys?: string[]
   kind: NodeKind
+  audio?: AudioNodeState
+  upscaleTask?: MediaTaskRequest
   title: string
   body: string
   promptText?: string
@@ -365,6 +425,7 @@ type CanvasNode = Node<{
   referenceOrder?: string[]
   useCurrentImageAsReference?: boolean
   imageAspectRatio?: ImageAspectRatio
+  director?: DirectorSettings
   /** Actual decoded media ratio, used to size uploaded image/video nodes. */
   mediaAspectRatio?: number
   imageOutput?: ImageOutput
@@ -386,8 +447,10 @@ type CanvasNode = Node<{
   videoUrl?: string
   videoSource?: 'generated' | 'local-upload'
   videoMediaId?: string
+  mediaSourceUrl?: string
   videoGeneratedAt?: string
   videoTaskId?: string
+  videoTaskSubmittedAt?: string
   videoResultBinding?: VideoResultBinding
   videoVariants?: VideoVariant[]
   activeVideoVariantId?: string
@@ -403,6 +466,10 @@ type CanvasNode = Node<{
   videoResolution?: '480p' | '720p' | '768p' | '1080p' | '2k' | '4k'
   videoQuality?: 'standard' | 'professional' | '4k'
   videoGenerationMethod?: 'text' | 'omni' | 'image' | 'frames' | 'reference' | 'edit'
+  videoRecreation?: RecreationDraft
+  videoRecreationAsset?: RecreationAssetContext & { taskNodeId: string; signature: string }
+  videoRecreationPrompt?: { taskNodeId: string; assetNodeId: string; signature: string }
+  videoRecreationGroup?: { taskNodeId: string; layoutSignature: string }
   videoGenerateAudio?: boolean
   videoGenerateCount?: 1 | 2 | 3 | 4
   videoEditorHeight?: number
@@ -548,7 +615,7 @@ function automaticImageOptions(prompt: string, capabilities: ReturnType<typeof i
   const supportedRatios = capabilities?.ratios ?? []
   const aspectRatio = ratio !== 'auto' || supportedRatios.includes('auto') ? ratio : '1:1'
   const resolutions = capabilities?.resolutions ?? []
-  const explicitResolution = /\b(1\.5k|[124]k)\b/i.exec(text)?.[1].toUpperCase() as ImageResolution | undefined
+  const explicitResolution = /\b(1\.5k|[12348]k)\b/i.exec(text)?.[1].toUpperCase() as ImageResolution | undefined
   const resolution = explicitResolution && resolutions.includes(explicitResolution) ? explicitResolution
     : wantsDetail && resolutions.includes('4K') ? '4K' : wantsDetail && resolutions.includes('2K') ? '2K' : resolutions.includes('1K') ? '1K' : resolutions[0] ?? '1K'
   const qualities = capabilities?.qualities ?? []
@@ -587,6 +654,8 @@ function agentImageReferenceLimit(capabilities: ReturnType<typeof imageModelCapa
 function archivedPublicImageSource(reference: { url: string; mediaId?: string }, history: GenerationRecord[], nodes: CanvasNode[]) {
   const direct = publicImageSourceUrl(reference.url)
   if (direct) return direct
+  const hosted = nodes.map(node => node.data.hfsyHostedImage).find(item => item && (!item.expiresAt || Date.parse(item.expiresAt) > Date.now() + 60_000) && (reference.mediaId ? item.mediaId === reference.mediaId : item.sourceUrl === reference.url))
+  if (hosted) return publicImageSourceUrl(hosted.url)
   const record = history.find((item) => item.imageUrl === reference.url || (reference.mediaId && item.mediaId === reference.mediaId))
   const variant = nodes.flatMap((node) => node.data.imageVariants ?? [])
     .find((item) => item.url === reference.url || (reference.mediaId && item.mediaId === reference.mediaId))
@@ -683,76 +752,7 @@ const API_AUTH_MODE_OPTIONS: Array<{ value: ApiAuthMode; label: string; detail: 
 ]
 
 function ApiAuthModeSelect({ value, onChange, disabled }: { value: ApiAuthMode; onChange: (value: ApiAuthMode) => void; disabled: boolean }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const selected = API_AUTH_MODE_OPTIONS.find((option) => option.value === value) ?? API_AUTH_MODE_OPTIONS[0]
-
-  useEffect(() => {
-    if (!open) return
-    const closeOnOutside = (event: PointerEvent) => {
-      if (!(event.target instanceof globalThis.Node) || !rootRef.current?.contains(event.target)) setOpen(false)
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('pointerdown', closeOnOutside)
-    window.addEventListener('keydown', closeOnEscape)
-    return () => {
-      window.removeEventListener('pointerdown', closeOnOutside)
-      window.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [open])
-
-  const openAndFocus = (index: number) => {
-    setOpen(true)
-    requestAnimationFrame(() => optionRefs.current[index]?.focus())
-  }
-
-  return <div className="relative" ref={rootRef}>
-    <button
-      type="button"
-      className={`group flex h-10 w-full appearance-none items-center gap-3 rounded-[10px] !border bg-[linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.025))] !bg-[rgba(20,23,24,.94)] px-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.06)] backdrop-blur-xl transition-[border-color,background-color,box-shadow] duration-200 ${open ? '!border-[var(--accent-border)] !bg-[var(--accent-soft)] shadow-[0_0_0_3px_var(--accent-soft),inset_0_1px_0_rgba(255,255,255,.08)]' : '!border-[var(--line)] hover:!border-white/20 hover:!bg-white/[.075]'}`}
-      aria-haspopup="listbox"
-      aria-expanded={open && !disabled}
-      disabled={disabled}
-      onClick={() => setOpen((current) => !current)}
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowDown') { event.preventDefault(); openAndFocus(Math.max(0, API_AUTH_MODE_OPTIONS.findIndex((option) => option.value === value))) }
-        if (event.key === 'ArrowUp') { event.preventDefault(); openAndFocus(API_AUTH_MODE_OPTIONS.length - 1) }
-      }}
-    >
-      <span className={`grid size-5 flex-none place-items-center rounded-md border text-[9px] font-extrabold ${open ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-accent' : 'border-white/10 bg-black/20 text-muted group-hover:text-ink'}`}>A</span>
-      <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-bold text-ink">{selected.label}</span>
-      <small className="hidden min-w-0 truncate text-[8px] font-medium text-muted min-[720px]:block" title={selected.detail}>{selected.detail}</small>
-      <ChevronDown className={`flex-none text-muted transition-transform duration-200 ${open ? 'rotate-180 text-accent' : ''}`} size={14} />
-    </button>
-    {open && !disabled && <div className="absolute top-[calc(100%+6px)] right-0 left-0 z-50 overflow-hidden rounded-xl border border-white/15 bg-[linear-gradient(145deg,rgba(38,43,45,.98),rgba(19,23,24,.99))] p-1.5 shadow-[0_20px_55px_rgba(0,0,0,.58),inset_0_1px_0_rgba(255,255,255,.08)] backdrop-blur-[28px]" role="listbox" aria-label="鉴权方式">
-      {API_AUTH_MODE_OPTIONS.map((option, index) => {
-        const active = option.value === value
-        return <button
-          ref={(node) => { optionRefs.current[index] = node }}
-          type="button"
-          role="option"
-          aria-selected={active}
-          className={`grid min-h-[42px] w-full grid-cols-[24px_minmax(0,1fr)_18px] items-center gap-2 rounded-lg px-2 text-left transition-colors ${active ? 'bg-[var(--accent-soft)] text-ink' : 'bg-transparent text-muted hover:bg-white/7 hover:text-ink'}`}
-          key={option.value}
-          onClick={() => { onChange(option.value); setOpen(false) }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault()
-              const direction = event.key === 'ArrowDown' ? 1 : -1
-              optionRefs.current[(index + direction + API_AUTH_MODE_OPTIONS.length) % API_AUTH_MODE_OPTIONS.length]?.focus()
-            }
-          }}
-        >
-          <span className={`grid size-6 place-items-center rounded-[7px] border text-[8px] font-extrabold ${active ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-accent' : 'border-white/8 bg-black/15 text-muted'}`}>{index + 1}</span>
-          <span className="grid min-w-0 gap-0.5"><strong className="text-[10px]">{option.label}</strong><small className="text-[8px] font-medium text-muted">{option.detail}</small></span>
-          {active && <Check className="text-accent" size={14} />}
-        </button>
-      })}
-    </div>}
-  </div>
+  return <AgentSelect ariaLabel="鉴权方式" value={value} placeholder="选择鉴权方式" options={API_AUTH_MODE_OPTIONS} icon={<KeyRound size={14} />} onChange={value => onChange(value as ApiAuthMode)} disabled={disabled} className="api-auth-method" variant="floating" minMenuWidth={240} />
 }
 
 const ALL_VIDEO_RESOLUTIONS: readonly VideoResolution[] = ['480p', '720p', '1080p', '4k']
@@ -805,14 +805,14 @@ function getVideoModelCapabilities(modelName = '', baseUrl = ''): VideoModelCapa
   }
   const hfsy = baseUrl && resolveProviderLabel(baseUrl) === 'HFSY' ? hfsyVideoLimits(modelId) : undefined
   if (hfsy) {
-    const resolution: VideoResolution | undefined = /1080/.test(modelId) ? '1080p'
-      : /(?:-480$|-480-v2$|^sd-2-vip$)/.test(modelId) ? '480p'
-      : /^(?:sd-2|minimax-h3|wan-3\.0)/.test(modelId) ? '720p' : undefined
+    const resolution: VideoResolution | undefined = /4k/i.test(modelId) ? '4k' : /1080/.test(modelId) ? '1080p'
+      : /(?:-480(?:-|$)|^sd-2-vip$)/.test(modelId) ? '480p'
+      : /^(?:sd-2|minimax-h3|wan-3\.0|happywan)/.test(modelId) ? '720p' : undefined
     return {
       resolutions: resolution ? [resolution] : ALL_VIDEO_RESOLUTIONS,
       ratios: hfsy.ratios ? ALL_VIDEO_RATIOS.filter((ratio) => hfsy.ratios!.includes(ratio)) : ALL_VIDEO_RATIOS,
       minDuration: hfsy.minSeconds, maxDuration: hfsy.maxSeconds, durations: hfsy.durations,
-      defaultDuration: hfsy.minSeconds, defaultRatio: '16:9', defaultResolution: resolution ?? '720p',
+      defaultDuration: hfsy.minSeconds, defaultRatio: /^happywan-.*-fixed-nv$/.test(modelId)?'9:16':'16:9', defaultResolution: resolution ?? '720p',
     }
   }
   if (/minimax[-_ ]?h3/.test(normalized)) {
@@ -903,6 +903,8 @@ const NodeTextUpdateContext = createContext<(nodeId: string, body: string) => vo
 const NodeTextActivateContext = createContext<(nodeId: string) => void>(() => undefined)
 const NodeTitleUpdateContext = createContext<(nodeId: string, title: string) => void>(() => undefined)
 const NodeDataUpdateContext = createContext<(nodeId: string, patch: Partial<CanvasNode['data']>) => void>(() => undefined)
+type NodeCreationActions = { history: (id: string) => void; adopt: (id: string) => void; retry: (id: string) => void; discuss: (id: string) => void; candidates: (id: string) => void; stop: () => void }
+const NodeCreationContext = createContext<NodeCreationActions>({ history: () => undefined, adopt: () => undefined, retry: () => undefined, discuss: () => undefined, candidates: () => undefined, stop: () => undefined })
 const NodeImageUploadContext = createContext<(nodeId: string, files: File | File[]) => void>(() => undefined)
 function videoFileExtension(blob: Blob, fileName = '') {
   const type = blob.type.split(';', 1)[0].toLowerCase()
@@ -1015,7 +1017,10 @@ type NodeContextMenuState = {
   nodeId: string
 }
 
-type SavedAsset = {
+export type SavedAsset = {
+  brief?: AssetBrief
+  tags?: string[]
+  projectId?: string
   id: string
   savedAt: string
   type?: 'node' | 'group'
@@ -1025,12 +1030,6 @@ type SavedAsset = {
   nodes?: CanvasNode[]
   edges?: Edge[]
   folderId?: string | null
-}
-
-type AssetFolder = {
-  id: string
-  name: string
-  preset?: boolean
 }
 
 type GenerationRecord = {
@@ -1085,6 +1084,7 @@ type OutputHistoryRecord = {
   outputDimensions?: { width: number; height: number }
   geometryWarning?: string
   preview?: string
+  textOutput?: string
   recoveredCount?: number
   error?: {
     category: GenerationErrorCategory
@@ -1115,11 +1115,6 @@ const OUTPUT_HISTORY_KEY = 'disy-output-history-v1'
 const ACTIVE_PROJECT_KEY = 'disy-active-project-id'
 const WORKSPACE_INITIALIZED_KEY = 'disy-workspace-initialized-v1'
 const OUTPUT_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000
-const DEFAULT_ASSET_FOLDERS: AssetFolder[] = [
-  { id: 'people', name: '人物', preset: true },
-  { id: 'scenes', name: '场景', preset: true },
-  { id: 'styles', name: '风格', preset: true },
-]
 const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
   text: '文本',
   image: '图像',
@@ -1275,12 +1270,10 @@ function readSavedAssets() {
 
 function readAssetFolders() {
   try {
-    const folders = JSON.parse(localStorage.getItem(ASSET_FOLDERS_KEY) ?? '[]') as AssetFolder[]
-    if (Array.isArray(folders) && folders.length) return folders
+    return readAssetFolderList(JSON.parse(localStorage.getItem(ASSET_FOLDERS_KEY) ?? '[]'))
   } catch {
-    // Use defaults when local data is unavailable.
+    return []
   }
-  return DEFAULT_ASSET_FOLDERS
 }
 
 function readGenerationHistory() {
@@ -1328,6 +1321,7 @@ function getNodeDisplayTitle(data: CanvasNode['data']) {
   if (data.kind === 'text') return data.title || '文本'
   if (data.kind === 'image') return data.title || '图像'
   if (data.kind === 'video') return data.title || '视频'
+  if (data.kind === 'audio') return data.title || '音频'
   if (data.kind === 'group') return data.title || '分组'
   return data.title || data.fileName || '图像'
 }
@@ -1341,7 +1335,7 @@ function normalizeImageGenerationOptions(options: {
   const aspectRatio = (options.aspectRatio === 'auto' || /^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(options.aspectRatio ?? '')
     ? options.aspectRatio
     : '1:1') as ImageAspectRatio
-  const resolution: ImageResolution = options.resolution === '1.5K' || options.resolution === '2K' || options.resolution === '4K' ? options.resolution : '1K'
+  const resolution: ImageResolution = options.resolution === '1.5K' || options.resolution === '2K' || options.resolution === '3K' || options.resolution === '4K' || options.resolution === '8K' ? options.resolution : '1K'
   const detail = options.detail && Object.hasOwn(IMAGE_DETAIL_LABELS, options.detail) ? options.detail as ImageDetail : 'medium'
   const count = Math.min(4, Math.max(1, Math.round(options.count ?? 1)))
   return { aspectRatio, resolution, detail, count }
@@ -1350,6 +1344,8 @@ function normalizeImageGenerationOptions(options: {
 function getWelcomeModelGlyph(name: string, image = false) {
   const normalized = name.toLowerCase().replace(/[\s_-]+/g, '')
   if (/gpt|openai|dall|sora/.test(normalized)) return '◎'
+  if (/^sd\d/.test(normalized)) return 'SD'
+  if (/^wan/.test(normalized)) return 'W'
   if (/gemini|nanobanana|imagen|google/.test(normalized)) return '✦'
   if (/claude|anthropic/.test(normalized)) return 'C'
   if (/即梦|jimeng|dreamina|seedream|seedance/.test(normalized)) return '即'
@@ -2432,6 +2428,7 @@ const LuminousEdge = memo(function LuminousEdge({
   sourcePosition,
   targetPosition,
   style,
+  data,
 }: EdgeProps) {
   const [path] = getBezierPath({
     sourceX,
@@ -2442,6 +2439,7 @@ const LuminousEdge = memo(function LuminousEdge({
     targetPosition,
     curvature: 0.36,
   })
+  const focused = Boolean(data?.nodeFocused)
   const gradientId = `edge-gradient-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 
   return (
@@ -2460,24 +2458,24 @@ const LuminousEdge = memo(function LuminousEdge({
           <stop offset="100%" stopColor="var(--edge-end)" />
         </linearGradient>
       </defs>
-      <path
+      {focused && <path
         d={path}
         className="luminous-edge-glow"
         stroke={`url(#${gradientId})`}
         vectorEffect="non-scaling-stroke"
-      />
+      />}
       <BaseEdge
         id={id}
         path={path}
         className="luminous-edge-core"
         interactionWidth={22}
-        style={{ ...style, stroke: `url(#${gradientId})` }}
+        style={{ ...style, stroke: focused ? `url(#${gradientId})` : 'var(--edge-middle)' }}
       />
-      <path
+      {focused && <path
         d={path}
         className="luminous-edge-flow"
         vectorEffect="non-scaling-stroke"
-      />
+      />}
     </>
   )
 })
@@ -2568,11 +2566,12 @@ const NodeCard = memo(function NodeCard({
   width?: number
   height?: number
 }) {
-  const Icon = data.kind === 'text' ? Type : data.kind === 'upload' ? Upload : WandSparkles
+  const Icon = data.kind === 'text' ? Type : data.kind === 'upload' ? Upload : data.kind === 'audio' ? Volume2 : WandSparkles
   const updateNodeText = useContext(NodeTextUpdateContext)
   const activateTextNode = useContext(NodeTextActivateContext)
   const updateNodeTitle = useContext(NodeTitleUpdateContext)
   const updateNodeData = useContext(NodeDataUpdateContext)
+  const creation = useContext(NodeCreationContext)
   const uploadNodeImage = useContext(NodeImageUploadContext)
   const uploadNodeVideo = useContext(NodeVideoUploadContext)
   const { recover: recoverNodeVideo, cancel: cancelNodeVideoRecovery, consoleLink: videoConsoleLink } = useContext(NodeVideoRecoveryContext)
@@ -2613,14 +2612,14 @@ const NodeCard = memo(function NodeCard({
   const [resolvedVideoUrl, setResolvedVideoUrl] = useState<string | undefined>(data.videoUrl)
   const videoRecoveryBusy = isActivelyGenerating && (data.status === '正在恢复本地视频' || data.status === '正在取回 HFSY 视频' || data.status === '生成完成 · 正在下载')
   const showVideoRecovery = data.kind === 'video' && (!isActivelyGenerating || videoRecoveryBusy) && (
-    Boolean(pendingVideo) || data.status === '生成成功·下载待恢复' || data.status === '下载待恢复'
+    Boolean(pendingVideo) || Boolean(recoveryTaskId&&!data.videoMediaId) || data.status === '生成成功·下载待恢复' || data.status === '下载待恢复'
     || Boolean(data.status === '生成失败' && data.videoTaskId && /已生成|已完成|归档|查询暂时中断/.test(data.generationError ?? ''))
     || data.status === '正在恢复本地视频' || data.status === '正在取回 HFSY 视频' || data.status === '生成完成 · 正在下载'
     || Boolean(data.videoMediaId && missingVideoMediaId === data.videoMediaId && !data.videoUrl)
     || Boolean(resolvedVideoUrl && unplayableVideoUrl === resolvedVideoUrl)
     || Boolean(!data.videoMediaId && !data.videoUrl && (data.videoGeneratedAt || data.status === '已完成' || data.status === '已上传'))
   )
-  const originalVideoConsole = showVideoRecovery ? videoConsoleLink(data, pendingVideo) : undefined
+  const originalVideoConsole = videoConsoleLink(data, pendingVideo)
   const [resolvedVideoVariantUrls, setResolvedVideoVariantUrls] = useState<Record<string, string>>({})
   const videoElementRef = useRef<HTMLVideoElement>(null)
   const [videoPlaying, setVideoPlaying] = useState(false)
@@ -2863,7 +2862,7 @@ const NodeCard = memo(function NodeCard({
       <div
         ref={groupCardRef}
         className={`canvas-group-node ${selected ? 'is-selected' : ''}`}
-        style={{ background: data.groupColor || 'rgba(72, 76, 73, .20)' }}
+        style={{ '--group-surface': data.groupColor || 'rgba(72, 76, 73, .20)' } as React.CSSProperties}
       >
         {selected && <NodeResizeControl
           position="bottom-right"
@@ -2931,7 +2930,7 @@ const NodeCard = memo(function NodeCard({
               return (
                 <motion.button type="button" layout key={variant.id} className={`canvas-variant-card canvas-video-variant-card ${active ? 'is-active' : ''}`} whileHover={{ y: -2, scale: 1.015 }} whileTap={{ scale: .98 }} aria-label={`将第 ${index + 1} 段设为主视频`} aria-pressed={active} onClick={(event) => {
                   event.stopPropagation()
-                  updateNodeData(id, videoVariantSelection(variant))
+                  updateNodeData(id, { ...videoVariantSelection(variant), director: variant.request ? directorSettingsFromRequest(variant.request) : inheritDirectorSettings(data), creationRequest: variant.request })
                   setVariantsExpanded(false)
                 }}>
                   <VideoReferenceThumbnail reference={{ mediaId: variant.mediaId, url: url || variant.sourceUrl }} name={variant.fileName}/>
@@ -2944,7 +2943,7 @@ const NodeCard = memo(function NodeCard({
               const active = data.activeImageVariantId === variant.id || (!data.activeImageVariantId && data.imageUrl === variant.url)
               return <motion.button type="button" layout key={variant.id} className={`canvas-variant-card ${active ? 'is-active' : ''}`} whileHover={{ y: -2, scale: 1.015 }} whileTap={{ scale: .98 }} aria-label={`将第 ${index + 1} 张设为主图`} aria-pressed={active} onClick={(event) => {
                 event.stopPropagation()
-                updateNodeData(id, { imageUrl: variant.url, imageMediaId: variant.mediaId, fileName: variant.fileName, body: data.kind === 'upload' ? variant.revisedPrompt || data.body : data.body, activeImageVariantId: variant.id })
+                updateNodeData(id, { imageUrl: variant.url, imageMediaId: variant.mediaId, fileName: variant.fileName, body: data.kind === 'upload' ? variant.revisedPrompt || data.body : data.body, activeImageVariantId: variant.id, director: variant.request ? directorSettingsFromRequest(variant.request) : inheritDirectorSettings(data), creationRequest: variant.request })
                 setVariantsExpanded(false)
               }}>
                 <img src={variant.url} alt={`候选图片 ${index + 1}`} draggable={false}/>
@@ -3038,13 +3037,15 @@ const NodeCard = memo(function NodeCard({
     )
   }
 
-  const isMediaNode = data.kind === 'image' || data.kind === 'video'
+  const isMediaNode = data.kind === 'image' || data.kind === 'video' || data.kind === 'audio'
 
   return (
     <div
-      className={`disy-node ${data.kind === 'text' ? 'resizable-text-node' : ''} ${isMediaNode ? 'image-generation-node' : ''} ${isMediaNode && isActivelyGenerating ? 'is-generating' : ''} ${mediaResizing ? 'is-resizing' : ''} ${selected ? 'is-selected' : ''}`}
+      className={`disy-node  ${data.kind === 'text' ? 'resizable-text-node' : ''} ${isMediaNode ? 'image-generation-node' : ''} ${isMediaNode && isActivelyGenerating ? 'is-generating' : ''} ${mediaResizing ? 'is-resizing' : ''} ${selected ? 'is-selected' : ''}`}
       style={data.kind === 'text'
         ? { width: width || 275, height: height || 126 }
+        : (data.kind === 'video' || data.kind === 'audio') && (!width || !height)
+          ? { width: width || getVideoNodeSize(data.videoAspectRatio).width, height: height || getVideoNodeSize(data.videoAspectRatio).height }
         : isMediaNode
           ? { width: '100%', height: '100%' }
           : undefined}
@@ -3075,7 +3076,7 @@ const NodeCard = memo(function NodeCard({
         {nodeTitle}
       </div>
 
-      {data.kind === 'upload' ? (
+      {data.kind === 'audio' ? <AudioCanvasNode id={id} body={data.body} audio={data.audio} selected={!!selected} busy={isActivelyGenerating} onChange={patch=>updateNodeData(id,patch)}/> : data.kind === 'upload' ? (
         <label
           className={`upload-placeholder nowheel ${uploadDragging ? 'is-dragging' : ''}`}
           onDragEnter={(event) => { event.preventDefault(); event.stopPropagation(); setUploadDragging(true) }}
@@ -3109,8 +3110,10 @@ const NodeCard = memo(function NodeCard({
         <>
         <div className={`image-placeholder video-image-placeholder ${resolvedVideoUrl ? 'has-reference' : ''} ${isGeneratedVideo ? 'is-generated-video' : ''} ${isUploadedVideo ? 'is-uploaded-video' : ''} ${videoVariantCount > 1 ? 'has-variant-stack' : ''}`} onDragOver={(event) => { if (isGeneratedVideo) return; event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { if (isGeneratedVideo) return; event.preventDefault(); event.stopPropagation(); const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith('video/')); if (file) uploadNodeVideo(id, file) }}>
            {resolvedVideoUrl ? <><video ref={videoElementRef} src={resolvedVideoUrl} onError={() => setUnplayableVideoUrl(resolvedVideoUrl)} className="video-node-thumb" playsInline preload="metadata" muted={videoMuted} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setVideoDuration(duration) }} onDurationChange={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setVideoDuration(duration) }} onTimeUpdate={(event) => setVideoCurrentTime(event.currentTarget.currentTime)} onPlay={() => setVideoPlaying(true)} onPause={() => setVideoPlaying(false)} onEnded={() => setVideoPlaying(false)} /><div className="video-node-controls nodrag nowheel" onPointerDown={(event) => event.stopPropagation()}><button type="button" title={videoPlaying ? '暂停' : '播放'} aria-label={videoPlaying ? '暂停' : '播放'} onClick={(event) => { event.stopPropagation(); const video = videoElementRef.current; if (!video) return; if (video.paused) void video.play(); else video.pause() }}>{videoPlaying ? <Pause size={13} /> : <Play size={13} />}</button><span>{formatVideoTime(videoCurrentTime)}</span><input type="range" min="0" max={Math.max(videoDuration, 0.1)} step="0.01" value={Math.min(videoCurrentTime, videoDuration || 0)} aria-label="视频播放进度" onChange={(event) => { const next = Number(event.target.value); setVideoCurrentTime(next); if (videoElementRef.current) videoElementRef.current.currentTime = next }} /><span>{formatVideoTime(videoDuration)}</span><button type="button" title={videoMuted ? '打开声音' : '静音'} aria-label={videoMuted ? '打开声音' : '静音'} onClick={(event) => { event.stopPropagation(); setVideoMuted((muted) => !muted) }}>{videoMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}</button><button type="button" className="video-node-fullscreen" title="全屏查看" aria-label="全屏查看" onClick={(event) => { event.stopPropagation(); openVideoPreview(id) }}><Maximize2 size={13} /></button></div>{isUploadedVideo && <label className="node-inline-replace nodrag nowheel" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><RefreshCw size={12} />替换<input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadNodeVideo(id, file); event.target.value = '' }} /></label>}</> : data.status === '上传中' ? <div className="video-upload-progress"><i style={{ '--upload-progress': `${data.videoProgress ?? 8}%` } as React.CSSProperties} /><strong>{data.videoProgress ?? 0}%</strong></div> : isActivelyGenerating ? <LoaderCircle className="image-node-generation-icon is-spinning" size={24} /> : <div className="node-inline-upload nodrag nowheel" onPointerDown={(event) => event.stopPropagation()}><Film size={27} strokeWidth={1.45} /><label className="node-inline-upload-button" onClick={(event) => event.stopPropagation()}><Upload size={13} />上传视频<input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadNodeVideo(id, file); event.target.value = '' }} /></label></div>}
+          {!showVideoRecovery&&(isActivelyGenerating||pendingVideo||!data.videoMediaId&&recoveryTaskId)&&<VideoTaskWaitNotice submittedAt={pendingVideo?.submittedAt||data.videoTaskSubmittedAt||data.pendingCreationRequest?.createdAt||data.creationRequest?.createdAt} resultUrl={sourceVideoLink} consoleUrl={originalVideoConsole} taskId={recoveryTaskId}/>}
           {showVideoRecovery && <div className="canvas-video-recovery nodrag nowheel" role="status" onClick={(event) => event.stopPropagation()}>
             <div className="canvas-video-recovery-body">
+            <VideoTaskWaitNotice submittedAt={pendingVideo?.submittedAt||data.videoTaskSubmittedAt||data.pendingCreationRequest?.createdAt||data.creationRequest?.createdAt} resultUrl={sourceVideoLink} consoleUrl={originalVideoConsole} taskId={recoveryTaskId}/>
             <strong>{videoRecoveryBusy ? data.status === '生成完成 · 正在下载' ? '视频已生成 · 正在下载…' : '正在查询原任务…' : pendingVideo ? `待取回视频 · ${data.pendingVideoResults?.length ?? 1} 项` : '视频需要恢复'}</strong>
             <span>{pendingVideo ? '取回后加入候选。' : sourceVideoLink ? '可从原链接下载，再导入此节点。' : '请从生成平台下载原视频，再导入此节点。'}</span>
             {!sourceVideoLink && recoveryTaskId && <span className="canvas-video-recovery-task">任务编号 <code>{recoveryTaskId}</code></span>}
@@ -3124,7 +3127,7 @@ const NodeCard = memo(function NodeCard({
                 {data.pendingVideoResults?.map((entry, index) => <option key={entry.id} value={entry.id}>任务 {index + 1}</option>)}
               </select>}
               {id.startsWith('film-') && id.endsWith('-video') && <label>镜头 <input name="shot" type="number" min={1} max={60} defaultValue={1} /></label>}
-              {(sourceVideoLink || recoveryTaskId) && <button type="submit" disabled={videoRecoveryBusy}>{pendingVideo ? '继续查询' : '重新拉取'}</button>}
+              {(sourceVideoLink || recoveryTaskId) && <button type="submit" disabled={videoRecoveryBusy}>{data.upscaleTask ? '取回超分结果' : pendingVideo ? '继续查询' : '重新拉取'}</button>}
               {videoRecoveryBusy && <button type="button" onClick={() => cancelNodeVideoRecovery(id)}>停止取回</button>}
               {sourceVideoLink && <a href={sourceVideoLink} download={pendingVideo ? 'disy-video.mp4' : data.fileName || 'disy-video.mp4'} target="_blank" rel="noopener noreferrer">打开原视频</a>}
               {originalVideoConsole && <a href={originalVideoConsole} target="_blank" rel="noopener noreferrer">打开生成平台</a>}
@@ -3188,9 +3191,7 @@ const NodeCard = memo(function NodeCard({
               )}
             </>
           ) : (
-            isActivelyGenerating
-              ? <LoaderCircle className="image-node-generation-icon is-spinning" size={24} aria-label="正在生成图片" />
-              : <div className="node-inline-upload nodrag nowheel" onPointerDown={(event) => event.stopPropagation()}><Sparkles size={24} strokeWidth={1.55} /><label className="node-inline-upload-button" onClick={(event) => event.stopPropagation()}><Upload size={13} />上传图片<input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadNodeImage(id, file); event.target.value = '' }} /></label></div>
+            <ImageNodePlaceholder generating={isActivelyGenerating} comparison={data.comparisonGroupId ? {state:data.comparisonState,error:data.comparisonError} : undefined} onUpload={file=>uploadNodeImage(id,file)}/>
           )}
         </div>
         {mediaVariantCanvasTray}
@@ -3261,6 +3262,13 @@ const NodeCard = memo(function NodeCard({
         )
       )}
 
+      {data.comparisonGroupId && <div className={`node-status comparison-result-actions nodrag nowheel ${data.kind==='image'&&data.imageUrl?'has-image-result':''}`} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+        <span>{data.comparisonState === 'success' ? '候选结果' : data.status}</span>
+        {(data.comparisonState === 'pending' || data.comparisonState === 'running') && <button className="image-option-chip" type="button" onClick={() => creation.stop()}>停止本轮</button>}
+        {data.comparisonState === 'success' ? <><button className="image-option-chip" type="button" disabled={data.comparisonChosen} onClick={() => creation.adopt(id)}>{data.comparisonChosen ? '已采用' : '采用'}</button><button className="image-option-chip" type="button" onClick={() => creation.discuss(id)}>交给 Disy</button></> : data.comparisonState === 'failed' || data.comparisonState === 'interrupted' ? <button className="image-option-chip" type="button" onClick={() => creation.retry(id)}>{data.imageTaskId ? '取回原任务' : '重试此项'}</button> : null}
+        <button className="image-option-chip" type="button" aria-label="查看候选请求与版本" onClick={() => creation.history(id)}><History size={12} /></button>
+      </div>}
+      {!data.comparisonGroupId && data.latestComparisonGroupId && <div className="node-status nodrag nowheel" onPointerDown={event => event.stopPropagation()}><button className="image-option-chip" type="button" onClick={event => { event.stopPropagation(); creation.candidates(id) }}>查看本轮候选</button></div>}
       {isActivelyGenerating && imageProgress ? (
         <div
           className="image-generation-progress"
@@ -3282,7 +3290,7 @@ const NodeCard = memo(function NodeCard({
         </div>
       ) : isActivelyGenerating ? (
         <div className="image-generation-progress" role="progressbar" aria-label={data.kind === 'video' ? '视频进度' : '生成进度'} aria-valuenow={data.kind === 'video' ? data.videoProgress : undefined}>
-          <div className="image-generation-progress-heading"><span>{data.status || '生成中'}</span>{data.kind === 'video' && data.videoProgress !== undefined && <strong>{Math.round(data.videoProgress)}%</strong>}</div>
+          <div className="image-generation-progress-heading"><span className="image-generation-progress-label">{data.status || '生成中'}</span>{data.kind === 'video' && data.videoProgress !== undefined && <strong className="image-generation-progress-value">{Math.round(data.videoProgress)}%</strong>}</div>
           {data.kind === 'video' && data.videoProgress !== undefined
             ? <div className="image-generation-progress-track" aria-hidden="true"><i style={{ width: `${data.videoProgress}%` }} /></div>
             : <progress className="w-full" aria-hidden="true" />}
@@ -3337,6 +3345,7 @@ function useTouchCanvasMode() {
 }
 
 function App() {
+  const resolvedColorAppearance = useSyncExternalStore(subscribeColorAppearance, getResolvedColorAppearance)
   useLocale()
   const [apiSettingsView, setApiSettingsView] = useState<'api' | 'language' | 'storage'>('api')
   const [textModelRecoveries, setTextModelRecoveries] = useState<TextModelRecovery[]>([])
@@ -3353,7 +3362,7 @@ function App() {
 
   useEffect(() => {
     const current = useDisyStore.getState().apiSettings
-    const connections = current.connections.filter(connection => !isRetiredProvider(connection)).map(connection => connection.textDefaultsVersion === 1 ? connection : { ...connection, models: recommendCatalogModels(connection.models), textDefaultsVersion: 1 })
+    const connections = current.connections.filter(connection => !isRetiredProvider(connection)).map(connection => connection.textDefaultsVersion === 3 ? connection : { ...connection, models: recommendCatalogModels(connection.models), textDefaultsVersion: 3 })
     if (connections.length !== current.connections.length || connections.some((connection, index) => connection !== current.connections[index])) saveApiSettings({ ...current, connections, ...pickValidSelections(connections, current) })
   }, [apiSettings.connections, saveApiSettings])
   useEffect(() => {
@@ -3376,7 +3385,7 @@ function App() {
             const latest = current.connections.find(item => item.id === connection.id)
             if (!latest || latest.apiKey !== connection.apiKey || latest.baseUrl !== connection.baseUrl) continue
             const models = mergeProviderCatalog(latest.models, incoming, isModelAutoEnabled)
-            const updated = current.connections.map(item => item.id === connection.id ? { ...item, models, modelsFetchedAt: new Date().toISOString(), textDefaultsVersion: 1 } : item)
+            const updated = current.connections.map(item => item.id === connection.id ? { ...item, models, modelsFetchedAt: new Date().toISOString(), textDefaultsVersion: 3 } : item)
             saveApiSettings({ ...current, connections: updated, ...pickValidSelections(updated, current) })
             schedule[connection.id] = nextCatalogCheck()
           } catch {
@@ -3417,6 +3426,7 @@ function App() {
   const [imageMoreMenuNodeId, setImageMoreMenuNodeId] = useState<string | null>(null)
   const [multiGridMenuNodeId, setMultiGridMenuNodeId] = useState<string | null>(null)
   const [frameCaptureMenuNodeId, setFrameCaptureMenuNodeId] = useState<string | null>(null)
+  const [upscaleSourceId, setUpscaleSourceId] = useState<string | null>(null)
   const [quickSplitGrid, setQuickSplitGrid] = useState({ columns: 3, rows: 3 })
   const [lightingView, setLightingView] = useState<'perspective' | 'front'>('front')
   const [localEditMarks, setLocalEditMarks] = useState<Array<{ id: string; x: number; y: number; prompt: string }>>([])
@@ -3428,12 +3438,20 @@ function App() {
   const [nodeContextMenu, setNodeContextMenu] = useState<NodeContextMenuState | null>(null)
   const [nodeClipboard, setNodeClipboard] = useState<NodeClipboard | null>(null)
   const [savedAssets, setSavedAssets] = useState<SavedAsset[]>(readSavedAssets)
+  const savedAssetsRef = useRef(savedAssets)
+  savedAssetsRef.current = savedAssets
+  const assetGuidelineQueueRef = useRef(new OriginMutationQueue())
   const [assetMediaUrls, setAssetMediaUrls] = useState<Record<string, string>>({})
   const [assetFolders, setAssetFolders] = useState<AssetFolder[]>(readAssetFolders)
   const [activeAssetFolderId, setActiveAssetFolderId] = useState<'all' | 'unfiled' | string>('all')
-  const [newFolderName, setNewFolderName] = useState('')
   const [creatingFolder, setCreatingFolder] = useState(false)
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  const [comparisonRunning, setComparisonRunning] = useState(false)
+  const creationActionsRef = useRef<NodeCreationActions>({ history: () => undefined, adopt: () => undefined, retry: () => undefined, discuss: () => undefined, candidates: () => undefined, stop: () => undefined })
+  const creationActions = useMemo<NodeCreationActions>(() => ({ history: id => creationActionsRef.current.history(id), adopt: id => creationActionsRef.current.adopt(id), retry: id => creationActionsRef.current.retry(id), discuss: id => creationActionsRef.current.discuss(id), candidates: id => creationActionsRef.current.candidates(id), stop: () => creationActionsRef.current.stop() }), [])
+  const [storyboardCompositionProgress, setStoryboardCompositionProgress] = useState<number | null>(null)
+  const comparisonControllerRef = useRef<AbortController | null>(null)
+  useEffect(() => () => comparisonControllerRef.current?.abort(), [])
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false)
   const [skillFactoryOpen, setSkillFactoryOpen] = useState(false)
   const [skillFactoryView, setSkillFactoryView] = useState<'browse' | 'manage'>('browse')
@@ -3446,6 +3464,9 @@ function App() {
   const [assetScope, setAssetScope] = useState<'all' | 'current'>('all')
   const [assetThumbnailSize, setAssetThumbnailSize] = useState(132)
   const [assetLibraryPage, setAssetLibraryPage] = useState(1)
+  const [assetDetailsOpen, setAssetDetailsOpen] = useState(false)
+  const [assetBriefDrafts, setAssetBriefDrafts] = useState<Record<string, { value?: AssetBrief; tags?:string[] }>>({})
+  const [assetKindFilter,setAssetKindFilter]=useState('all')
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
   const [selectedHistoryIds, setSelectedHistoryIds] = useState<string[]>([])
@@ -3476,6 +3497,11 @@ function App() {
   const [imageSkillMenuOpen, setImageSkillMenuOpen] = useState(false)
   const [textSkillMenuOpen, setTextSkillMenuOpen] = useState(false)
   const [videoSkillMenuOpen, setVideoSkillMenuOpen] = useState(false)
+  const [videoRecreationSessions, setVideoRecreationSessions] = useState<{ id: string; origin: { projectId: string; canvasId: string }; position: { x: number; y: number }; initial: RecreationDraft; initialView?: 'source' | 'shots' | 'frames' }[]>([])
+  const videoRecreationRefs = useRef(new Map<string, VideoRecreationHandle>())
+  const [recreationPicking, setRecreationPicking] = useState<{ origin: { projectId: string; canvasId: string }; kind: 'video' | 'image'; limit: number; excluded: string[]; selected: string[] } | null>(null)
+  const recreationPickResolve = useRef<((assets: RecreationCanvasAsset[] | null) => void) | null>(null)
+  const finishRecreationPick = (assets: RecreationCanvasAsset[] | null) => { const resolve = recreationPickResolve.current; recreationPickResolve.current = null; setRecreationPicking(null); resolve?.(assets) }
   const [agentSkillSelections, setAgentSkillSelections] = useState<Record<string, { id: string; skill: SkillManifest }>>({})
   const restoreFilmSkillSelection = useCallback((session?: AgentSessionRecord) => {
     const saved = session?.filmSkillSelection
@@ -3490,7 +3516,6 @@ function App() {
   useEffect(() => subscribeToSkillDeletion((key) => {
     setAgentSkillSelections((current) => Object.fromEntries(Object.entries(current).filter(([, item]) => skillKey(item.skill) !== key)))
   }), [])
-  const [activeCompositeSkill, setActiveCompositeSkill] = useState<SkillManifest | null>(null)
   const [videoParameterMenuOpen, setVideoParameterMenuOpen] = useState(false)
   const [videoQuantityMenuOpen, setVideoQuantityMenuOpen] = useState(false)
   const [videoModelMenuOpen, setVideoModelMenuOpen] = useState(false)
@@ -3512,13 +3537,12 @@ function App() {
 
   useEffect(() => {
     const closeFloatingMenus = (event: PointerEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (!target) return
+      const target = event.target instanceof Element ? event.target : null
+      if (!target || target.closest('.model-information-panel')) return
       if (!target.closest('.prompt-optimize-control')) setOptimizeModelMenuNodeId(null)
       if (!target.closest('.video-model-picker')) setVideoModelMenuOpen(false)
       if (!target.closest('.video-parameter-control')) setVideoParameterMenuOpen(false)
       if (!target.closest('.generation-quantity-control')) setVideoQuantityMenuOpen(false)
-      if (!target.closest('.image-model-picker')) setImageModelMenuOpen(false)
       if (!target.closest('.image-parameter-control')) setImageParameterMenuOpen(false)
       if (!target.closest('.image-skill-control')) setImageSkillMenuOpen(false)
       if (!target.closest('.text-skill-control')) setTextSkillMenuOpen(false)
@@ -3526,8 +3550,17 @@ function App() {
       if (!target.closest('.welcome-model-select')) setModelMenuOpen(false)
       if (!target.closest('.performance-monitor-dock')) setPerformanceMonitorOpen(false)
     }
+    // Editors stop bubbling pointer events; capture outside clicks for the image menu.
+    const closeImageModelMenu = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (target && !target.closest('.image-model-picker, .model-information-panel')) setImageModelMenuOpen(false)
+    }
     document.addEventListener('pointerdown', closeFloatingMenus)
-    return () => document.removeEventListener('pointerdown', closeFloatingMenus)
+    document.addEventListener('pointerdown', closeImageModelMenu, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeFloatingMenus)
+      document.removeEventListener('pointerdown', closeImageModelMenu, true)
+    }
   }, [])
 
   useEffect(() => {
@@ -3604,6 +3637,7 @@ function App() {
   const [projectImportMode, setProjectImportMode] = useState<'replace' | 'merge'>('merge')
   const [hasImportBackup, setHasImportBackup] = useState(false)
   const transferBusy = Boolean(transferProgress)
+  const [showMinimap, setShowMinimap] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
   const [canvasZoom, setCanvasZoom] = useState(1)
   const [canvasViewport, setCanvasViewport] = useState({ x: 0, y: 0 })
@@ -3612,6 +3646,7 @@ function App() {
   const [activeImageNodeId, setActiveImageNodeId] = useState<string | null>(null)
   const [activeGenerationNodeId, setActiveGenerationNodeId] = useState<string | null>(null)
   const [activeVideoNodeId, setActiveVideoNodeId] = useState<string | null>(null)
+  const [activeAudioNodeId,setActiveAudioNodeId]=useState<string|null>(null)
   const [previewImageNodeId, setPreviewImageNodeId] = useState<string | null>(null)
   const [previewImageIndex, setPreviewImageIndex] = useState(0)
   const [previewImageDirection, setPreviewImageDirection] = useState(1)
@@ -3704,6 +3739,7 @@ function App() {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
   const [expandedEditorNodeId, setExpandedEditorNodeId] = useState<string | null>(null)
+  const [expandedMediaEditorId, setExpandedMediaEditorId] = useState<string | null>(null)
   const [generationCount, setGenerationCount] = useState(1)
   const [quantityMenuOpen, setQuantityMenuOpen] = useState(false)
   const [generationControlMenuNodeId, setGenerationControlMenuNodeId] = useState<string | null>(null)
@@ -3829,6 +3865,20 @@ function App() {
   const [workspaceCanvases, setWorkspaceCanvases] = useState<WorkspaceCanvas[]>([])
   const [activeProjectId, setActiveProjectId] = useState(CURRENT_PROJECT_ID)
   const [activeCanvasId, setActiveCanvasId] = useState(`${CURRENT_PROJECT_ID}--canvas-default`)
+  const videoRecreationSession = currentRecreationSession(videoRecreationSessions, { projectId: activeProjectId, canvasId: activeCanvasId })
+  const setVideoRecreationSession = (session: NonNullable<typeof videoRecreationSession>) => setVideoRecreationSessions(current => storeRecreationSession(current, session))
+  useEffect(() => {
+    if (recreationPicking && (projectHomeOpen || recreationPicking.origin.projectId !== activeProjectId || recreationPicking.origin.canvasId !== activeCanvasId)) finishRecreationPick(null)
+    // The selection belongs to its original canvas and can never follow a route change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProjectId, activeCanvasId, projectHomeOpen])
+  useEffect(() => {
+    if (!recreationPicking) return
+    const cancel = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); finishRecreationPick(null) } }
+    window.addEventListener('keydown', cancel)
+    return () => window.removeEventListener('keydown', cancel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!recreationPicking])
   useEffect(() => {
     if (!projectHomeOpen && !projectOpen) return
     let cancelled = false
@@ -3914,6 +3964,7 @@ function App() {
   const [agentTextPlans, setAgentTextPlans] = useState<AgentTextPlan[]>([])
   const [agentReferences, setAgentReferences] = useState<AgentImageReference[]>([])
   const [agentPendingReferences, setAgentPendingReferences] = useState<AgentImageReference[]>([])
+  const [agentPendingTextNodes, setAgentPendingTextNodes] = useState<{ id: string; name: string }[]>([])
   const [agentConversationId, setAgentConversationId] = useState(() => `agent-session-${crypto.randomUUID()}`)
   const [agentConversationOptions, setAgentConversationOptions] = useState<{ id: string; title: string; updatedAt: string }[]>([])
   useEffect(() => {
@@ -4091,6 +4142,16 @@ function App() {
     setAgentBusy(Boolean(currentRun))
   }, [activeCanvasId, activeProjectId, agentConversationId, agentRuns])
   draftCreditKeyRef.current = editingConnectionId === 'new' ? apiDraft.baseUrl.trim() : ''
+  const documentInputRef = useRef<HTMLInputElement>(null)
+  const [storyboardEditorId, setStoryboardEditorId] = useState<string>()
+  const [storyboardViewport,setStoryboardViewport]=useState(()=>({width:window.innerWidth,height:window.innerHeight}))
+  useEffect(()=>{
+    if(!storyboardEditorId)return
+    const update=()=>setStoryboardViewport({width:window.innerWidth,height:window.innerHeight})
+    update();window.addEventListener('resize',update)
+    return ()=>window.removeEventListener('resize',update)
+  },[storyboardEditorId])
+  useEffect(() => { setStoryboardEditorId(undefined) }, [activeCanvasId])
   const assetUploadInputRef = useRef<HTMLInputElement>(null)
   const workspaceImportInputRef = useRef<HTMLInputElement>(null)
   const uploadPositionRef = useRef<{ x: number; y: number } | null>(null)
@@ -4100,6 +4161,7 @@ function App() {
   const modelFetchRequestRef = useRef(0)
   const autoModelFetchTimerRef = useRef<number | null>(null)
   const autoModelFetchKeyRef = useRef('')
+  const canvasMutationQueueRef = useRef(new OriginMutationQueue())
   const generationTaskControllersRef = useRef(new Map<string, AbortController>())
   const generateVideoNodeRef = useRef<(nodeId: string) => void>(() => undefined)
   const generateTextNodeRef = useRef<() => Promise<unknown>>(async () => undefined)
@@ -4195,7 +4257,7 @@ function App() {
       window.cancelAnimationFrame(frame)
       detach()
     }
-  }, [activeCanvasId, activeProjectId, getViewport, setCenter])
+  }, [activeCanvasId, activeProjectId, getViewport, setCenter, showMinimap])
 
   const resetCanvasHistory = useCallback((nextNodes: CanvasNode[], nextEdges: Edge[]) => {
     if (historyCaptureTimerRef.current !== null) window.clearTimeout(historyCaptureTimerRef.current)
@@ -4483,18 +4545,20 @@ function App() {
   }, [outputHistoryOpen, outputHistoryFilter])
 
   useEffect(() => {
-    if (!apiAlert && !deleteConfirm && !expandedEditorNodeId) return
+    if (!apiAlert && !deleteConfirm && !expandedEditorNodeId && !expandedMediaEditorId) return
     const closeDismissibleSurface = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      if ((event.target as HTMLElement)?.closest?.('dialog[open]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
       if (apiAlert) setApiAlert(null)
       else if (deleteConfirm) setDeleteConfirm(null)
-      else setExpandedEditorNodeId(null)
+      else if (expandedEditorNodeId) setExpandedEditorNodeId(null)
+      else setExpandedMediaEditorId(null)
     }
     window.addEventListener('keydown', closeDismissibleSurface, true)
     return () => window.removeEventListener('keydown', closeDismissibleSurface, true)
-  }, [apiAlert, deleteConfirm, expandedEditorNodeId])
+  }, [apiAlert, deleteConfirm, expandedEditorNodeId, expandedMediaEditorId])
 
   useEffect(() => {
     try {
@@ -4820,7 +4884,6 @@ function App() {
     const isApimart = /(?:api\.apimart\.ai|apimart\.ai)/i.test(apiDraft.baseUrl)
     const creditKey = editingConnectionId === 'new' ? apiDraft.baseUrl.trim() : editingConnectionId
     const cached = providerCreditsByConnection[creditKey]
-    const savedConnection = apiSettings.connections.find((connection) => connection.id === editingConnectionId)
     const hasCredential = isGrsai || isApimart ? Boolean(apiDraft.apiKey.trim()) : false
     if (!apiOpen || !hasCredential || (cached && cached.amount >= 0) || creditsLoading || providerCreditsAttemptedRef.current.has(creditKey)) return
     void refreshProviderCredits()
@@ -4962,6 +5025,7 @@ function App() {
         if (node.data.kind === 'image') {
           return { ...node, style: { ...node.style, ...getImageGenerationNodeSize(node.data.mediaAspectRatio ?? node.data.imageAspectRatio ?? '16:9') }, data: { ...node.data, imageAspectRatio: node.data.imageAspectRatio ?? '16:9' } }
         }
+        if(node.data.kind==='audio'&&node.data.audio?.layoutVersion!==2)return {...node,style:{...node.style,...getVideoNodeSize('16:9')},data:{...node.data,audio:{...node.data.audio,layoutVersion:2}}}
         return node
       })
       const restoredEdges = canvas.edges as Edge[]
@@ -5087,7 +5151,7 @@ function App() {
       setActiveEditorNodeId(null)
       setActiveImageNodeId(null)
       setActiveGenerationNodeId(null)
-      setActiveVideoNodeId(null)
+      setActiveVideoNodeId(null); setActiveAudioNodeId(null)
       setExpandedEditorNodeId(null)
       setNodeOverlayRect(null)
       setNodeMenu(null)
@@ -5269,13 +5333,33 @@ function App() {
     if (activeImageNodeId && !nodes.some((node) => node.id === activeImageNodeId)) setActiveImageNodeId(null)
     if (activeGenerationNodeId && !nodes.some((node) => node.id === activeGenerationNodeId)) setActiveGenerationNodeId(null)
     if (activeVideoNodeId && !nodes.some((node) => node.id === activeVideoNodeId && node.data.kind === 'video')) setActiveVideoNodeId(null)
+    if (activeAudioNodeId && !nodes.some(node=>node.id===activeAudioNodeId&&node.data.kind==='audio'))setActiveAudioNodeId(null)
     if (clipSession && !nodes.some((node) => node.id === clipSession.nodeId && node.data.kind === 'video')) setClipSession(null)
     if (videoCropSession && !nodes.some((node) => node.id === videoCropSession.nodeId && node.data.kind === 'video')) setVideoCropSession(null)
     if (previewImageNodeId && !nodes.some((node) => node.id === previewImageNodeId)) setPreviewImageNodeId(null)
-  }, [activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, clipSession, nodes, previewImageNodeId, videoCropSession])
+  }, [activeAudioNodeId, activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, clipSession, nodes, previewImageNodeId, videoCropSession])
 
   const closeNodeMenu = useCallback(() => setNodeMenu(null), [])
+  const nodeMenuSurfaceRef=useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{
+    const panel=nodeMenuSurfaceRef.current
+    if(!nodeMenu||!panel)return
+    const x=Math.max(12,Math.min(nodeMenu.x,window.innerWidth-panel.offsetWidth-12))
+    const y=Math.max(12,Math.min(nodeMenu.y,window.innerHeight-panel.offsetHeight-12))
+    if(Math.abs(x-nodeMenu.x)>.5||Math.abs(y-nodeMenu.y)>.5)setNodeMenu(current=>current?{...current,x,y}:current)
+    window.addEventListener('resize',closeNodeMenu)
+    return()=>window.removeEventListener('resize',closeNodeMenu)
+  },[nodeMenu,closeNodeMenu])
   const closeContextMenu = useCallback(() => setNodeContextMenu(null), [])
+  const nodeContextMenuRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = nodeContextMenuRef.current
+    if (!nodeContextMenu || !element) return
+    const bounds = element.getBoundingClientRect()
+    const x = Math.max(12, Math.min(nodeContextMenu.x, window.innerWidth - bounds.width - 12))
+    const y = Math.max(12, Math.min(nodeContextMenu.y, window.innerHeight - bounds.height - 12))
+    if (x !== nodeContextMenu.x || y !== nodeContextMenu.y) setNodeContextMenu(current => current ? { ...current, x, y } : current)
+  }, [nodeContextMenu])
   const closeAllMenus = useCallback(() => {
     setNodeMenu(null)
     setNodeContextMenu(null)
@@ -5296,7 +5380,7 @@ function App() {
   }, [closeAllMenus, generationControlMenuNodeId, groupColorMenuOpen, groupIconMenuOpen, nodeContextMenu, nodeMenu])
 
   const measureNodeOverlay = useCallback((nodeId?: string | null) => {
-    const targetNodeId = nodeId ?? activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId
+    const targetNodeId = nodeId ?? activeAudioNodeId ?? activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId
     if (!targetNodeId || !shellRef.current) {
       if (overlayMeasureFrameRef.current !== null) window.cancelAnimationFrame(overlayMeasureFrameRef.current)
       overlayMeasureFrameRef.current = null
@@ -5321,28 +5405,29 @@ function App() {
       }
       const nodeRect = nodeElement.getBoundingClientRect()
       const shellRect = shellElement.getBoundingClientRect()
-      setNodeOverlayRect({
+      const nextRect={
         left: nodeRect.left - shellRect.left,
         top: nodeRect.top - shellRect.top,
         width: nodeRect.width,
         height: nodeRect.height,
-      })
+      }
+      setNodeOverlayRect(current=>current&&Math.abs(current.left-nextRect.left)<.25&&Math.abs(current.top-nextRect.top)<.25&&Math.abs(current.width-nextRect.width)<.25&&Math.abs(current.height-nextRect.height)<.25?current:nextRect)
     })
-  }, [activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId])
+  }, [activeAudioNodeId, activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId])
 
   const selectedVideoOverlayNodeId = useMemo(
-    () => nodes.find((node) => node.selected && node.data.kind === 'video')?.id ?? null,
+    () => nodes.find((node) => node.selected && (node.data.kind === 'video'||node.data.kind==='audio'))?.id ?? null,
     [nodes],
   )
 
   useEffect(() => {
-    const activeOverlayNodeId = activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
+    const activeOverlayNodeId = activeAudioNodeId ?? activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
     if (!activeOverlayNodeId || isNodeDragging) {
       if (!activeOverlayNodeId) setNodeOverlayRect(null)
       return
     }
     measureNodeOverlay(activeOverlayNodeId)
-  }, [activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, canvasZoom, isNodeDragging, measureNodeOverlay, selectedVideoOverlayNodeId])
+  }, [activeAudioNodeId, activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, canvasZoom, canvasViewport, isNodeDragging, measureNodeOverlay, selectedVideoOverlayNodeId])
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -5357,14 +5442,14 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const activeOverlayNodeId = activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
+    const activeOverlayNodeId = activeAudioNodeId ?? activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
     if (!activeOverlayNodeId || isNodeDragging) return
     const nodeElement = shellRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(activeOverlayNodeId)}"]`)
     if (!nodeElement || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => measureNodeOverlay(activeOverlayNodeId))
     observer.observe(nodeElement)
     return () => observer.disconnect()
-  }, [activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, isNodeDragging, measureNodeOverlay, selectedVideoOverlayNodeId])
+  }, [activeAudioNodeId, activeEditorNodeId, activeGenerationNodeId, activeImageNodeId, activeVideoNodeId, isNodeDragging, measureNodeOverlay, selectedVideoOverlayNodeId])
 
   const activateTextNode = useCallback((nodeId: string) => {
     setExpandedEditorNodeId(null)
@@ -5372,7 +5457,7 @@ function App() {
     setActiveEditorNodeId(nodeId)
     setActiveImageNodeId(null)
     setActiveGenerationNodeId(null)
-    setActiveVideoNodeId(null)
+    setActiveVideoNodeId(null); setActiveAudioNodeId(null)
     window.requestAnimationFrame(() => {
       if (overlayMeasureFrameRef.current !== null) window.cancelAnimationFrame(overlayMeasureFrameRef.current)
       overlayMeasureFrameRef.current = null
@@ -5398,6 +5483,8 @@ function App() {
     return () => {
       window.removeEventListener('resize', onResize)
       if (overlayMeasureFrameRef.current !== null) window.cancelAnimationFrame(overlayMeasureFrameRef.current)
+      overlayMeasureFrameRef.current = null
+      overlayMeasureTargetRef.current = null
     }
   }, [measureNodeOverlay])
 
@@ -5598,6 +5685,7 @@ function App() {
       const source = nodes.find((node) => node.id === connection.source)
       const target = nodes.find((node) => node.id === connection.target)
       if (!source || !target || source.id === target.id) return
+      if(source.data.kind==='audio'&&!['video','audio'].includes(target.data.kind)){setToastMessage('音频只能连接到视频或音频节点');return}
       if (target.data.kind === 'group') {
         setToastMessage('请从编组的加号拖出，连接到目标节点')
         return
@@ -5682,16 +5770,19 @@ function App() {
       image: '图像',
       upload: '新上传',
       video: '视频',
+      audio: '音频',
     }
     const bodies: Record<CreatableNodeKind, string> = {
       text: '',
       image: '',
       upload: '上传一张参考图。',
       video: '',
+      audio: '',
     }
     const id = `${kind}-${Date.now()}`
     const connectionSourceId = positionOverride ? undefined : nodeMenu?.connectionSourceId
     const connectionSource = connectionSourceId ? nodes.find((node) => node.id === connectionSourceId) : undefined
+    if(connectionSource?.data.kind==='audio'&&!['video','audio'].includes(kind)){setToastMessage('音频只能连接到视频或音频节点');return}
     if (nodeMenu?.connectionDirection !== 'incoming' && connectionSource?.data.kind === 'video' && kind === 'image') {
       setToastMessage('视频节点不能直接生成图像，请连接文本或视频节点')
       return
@@ -5751,7 +5842,7 @@ function App() {
           : { x: menuAnchor.x - 130, y: menuAnchor.y - 110 }
 
     const focusConnectedImage = Boolean(connectionSourceId && kind === 'image')
-    const focusCreatedVideo = kind === 'video'
+    const focusCreatedVideo = kind === 'video' || kind === 'audio'
     setNodes((current) => [
       ...(focusConnectedImage || focusCreatedVideo ? current.map((node) => ({ ...node, selected: false })) : current),
       {
@@ -5763,24 +5854,27 @@ function App() {
           ? { style: { width: 275, height: 126 } }
           : kind === 'image'
             ? { style: imageSize }
-            : kind === 'video'
-                ? { style: getVideoNodeSize(inheritedVideoOptions.videoAspectRatio) }
+            : kind === 'video' || kind === 'audio'
+                ? { style: getVideoNodeSize(kind === 'audio' ? '16:9' : inheritedVideoOptions.videoAspectRatio) }
             : {}),
         data: {
           kind,
           title: titles[kind],
           body: bodies[kind],
+          ...((kind==='image'||kind==='video')&&nodeMenu?.connectionDirection!=='incoming'&&connectionSource
+            ?{director:inheritDirectorSettings(connectionSource.data,kind)}:{}),
           ...(kind === 'text' ? { promptText: '' } : {}),
           ...(kind === 'image' ? {
             status: '待生成',
             ...inheritedImageOptions,
           } : {}),
           ...(kind === 'video' ? { status: '待生成', promptText: '', ...inheritedVideoOptions, videoQuality: 'professional' as const, videoGenerationMethod: upstreamImageNode ? 'image' as const : 'text' as const, videoGenerateCount: 1 as const } : {}),
+          ...(kind === 'audio' ? { status: '待生成', audio: { layoutVersion:2, modelKey: enabledAudioModels[0] && `${enabledAudioModels[0].connection.id}::${enabledAudioModels[0].model.id}` } } : {}),
         },
       },
     ])
 
-    if (connectionSourceId && (kind === 'image' || kind === 'text' || kind === 'video')) {
+    if (connectionSourceId && (kind === 'image' || kind === 'text' || kind === 'video' || kind === 'audio')) {
       const incoming = nodeMenu?.connectionDirection === 'incoming'
       setEdges((current) =>
         addEdge(
@@ -5805,7 +5899,8 @@ function App() {
       setActiveEditorNodeId(null)
       setActiveImageNodeId(null)
       setActiveGenerationNodeId(null)
-      setActiveVideoNodeId(id)
+      setActiveVideoNodeId(kind==='video'?id:null)
+      setActiveAudioNodeId(kind==='audio'?id:null)
       window.requestAnimationFrame(() => measureNodeOverlay(id))
     }
     closeNodeMenu()
@@ -5879,11 +5974,11 @@ function App() {
     const anchorRect = anchor.getBoundingClientRect()
     const nodeRect = anchor.closest<HTMLElement>('.react-flow__node')?.getBoundingClientRect() ?? anchorRect
     const menuWidth = 238
-    const menuHeight = 154
+    const menuHeight = canvasGraphRef.current.nodes.find(node=>node.id===nodeId)?.data.kind==='audio'?190:306
     const openRight = direction === 'outgoing'
-    const x = openRight
-      ? anchorRect.right + 12
-      : anchorRect.left - menuWidth - 12
+    const preferredX=openRight?anchorRect.right+12:anchorRect.left-menuWidth-12
+    const fallbackX=openRight?nodeRect.left-menuWidth-12:nodeRect.right+12
+    const x=preferredX>=12&&preferredX+menuWidth<=window.innerWidth-12?preferredX:fallbackX
     const y = Math.max(12, Math.min(anchorRect.top - 18, window.innerHeight - menuHeight - 12))
     const nextNodeCenter = {
       x: openRight
@@ -6014,7 +6109,7 @@ function App() {
         ? { ...node, selected: true, data: { ...node.data, videoUrl, videoMediaId: mediaId, videoSource: 'local-upload', fileName: file.name, status: '已上传', videoProgress: 100, videoVariants: undefined, activeVideoVariantId: undefined, generationError: undefined, videoTaskId: undefined, videoResultBinding: undefined, videoGeneratedAt: undefined } }
         : { ...node, selected: false }), true)
       if (activeCanvasIdRef.current !== origin.canvasId || activeProjectIdRef.current !== origin.projectId) return
-      setActiveVideoNodeId(null); setActiveImageNodeId(null); setActiveGenerationNodeId(null); setActiveEditorNodeId(null)
+      setActiveVideoNodeId(null); setActiveAudioNodeId(null); setActiveImageNodeId(null); setActiveGenerationNodeId(null); setActiveEditorNodeId(null)
       setSelectedNodeIds([nodeId])
       setToastMessage(issue ? `已保存为素材。用作参考时：${issue}` : `已上传 ${file.name} · ${metadata.width}×${metadata.height} · ${metadata.seconds.toFixed(1)} 秒`)
     })().catch(() => setToastMessage('视频保存失败，请重新选择'))
@@ -6400,7 +6495,7 @@ function App() {
       setActiveEditorNodeId(null)
       setActiveImageNodeId(null)
       setActiveGenerationNodeId(null)
-      setActiveVideoNodeId(null)
+      setActiveVideoNodeId(null); setActiveAudioNodeId(null)
       setNodeOverlayRect(null)
     }
     window.addEventListener('keydown', onDeleteShortcut)
@@ -6418,6 +6513,7 @@ function App() {
   const commitSavedAssets = async (nextAssets: SavedAsset[], successMessage: string) => {
     try {
       await saveLocalAssets(nextAssets)
+      savedAssetsRef.current = nextAssets
       setSavedAssets(nextAssets)
       setToastMessage(successMessage)
       localStorage.removeItem('disy-saved-assets')
@@ -6434,19 +6530,21 @@ function App() {
   }
 
   const saveNodeToAssets = (node: CanvasNode) => {
+    const assetId = `asset-${crypto.randomUUID()}`
     const nextAssets: SavedAsset[] = [
       ...savedAssets,
       {
-        id: `asset-${Date.now()}`,
-        savedAt: new Date().toISOString(),
+        id: assetId,
+        savedAt: new Date().toISOString(), projectId: activeProjectId,
         type: 'node',
         title: node.data.fileName || node.data.title,
         data: { ...node.data },
+        brief: node.data.assetBrief,
         style: node.style ? { ...node.style } : undefined,
         folderId: null,
       },
     ]
-    void commitSavedAssets(nextAssets, '已加入资产库')
+    void commitSavedAssets(nextAssets, '已加入资产库').then(saved => { if (saved) setNodes(current => current.map(item => item.id === node.id ? { ...item, data: { ...item.data, assetSourceId: assetId } } : item)) })
   }
 
   const getVideoResultSettings = (binding?: VideoResultBinding) => {
@@ -6775,7 +6873,7 @@ function App() {
         authMode: apiDraft.authMode,
         balanceToken: apiDraft.balanceToken.trim(),
         models: modelsForCredentials,
-        textDefaultsVersion: 1,
+        textDefaultsVersion: 3,
         modelsFetchedAt: modelsMatchCredentials && modelsForCredentials.length ? new Date().toISOString() : undefined,
         enabled: editingConnection?.enabled !== false,
         disconnected: false,
@@ -6805,6 +6903,8 @@ function App() {
     const node = nodes.find((item) => item.id === nodeId && item.data.kind === 'video')
     if (!node) return
     if (generationTaskControllersRef.current.has(nodeId)) return
+    if(node.data.upscaleTask){await runUpscale(nodeId,node.data.upscaleTask.modelKey,String(node.data.upscaleTask.body.resolution) as '720p'|'1080p'|'4k',nodeId);return}
+    const origin = {projectId:activeProjectId,canvasId:activeCanvasId}
     const filmId = nodeId.startsWith('film-') && nodeId.endsWith('-video') ? nodeId.slice(0, -'-video'.length) : undefined
     if (filmId && (filmRunControllerRef.current || !Number.isInteger(shotNumber) || shotNumber < 1)) {
       setToastMessage('请先停止成片制作，再输入要取回的镜头编号。')
@@ -6814,10 +6914,14 @@ function App() {
     const filmSkill = filmPlan && OFFICIAL_FILM_SKILLS.find(({ slug }) => slug === filmPlan.skillSlug)
     if (filmPlan && filmSkill) {
       const selection = getFilmPlanModels(filmPlan)
-      if (!('issue' in selection) && shotNumber > filmRequestCounts(filmSkill, Number(filmPlan.values.duration), selection.profile, filmPlan.values).videos) {
+      if (!('issue' in selection) && shotNumber > filmRequestCounts(filmSkill, Number(filmPlan.values.duration), selection.profile, filmPlan.values, false).videos) {
         setToastMessage('镜头编号超出了这份成片的镜头数。')
         return
       }
+    }
+    if(filmId&&!filmRunControllerRef.current){
+      const saved=await loadFilmCheckpoint(filmId),media=saved?.media.slice().reverse().find(item=>item.kind==='video'&&item.index===shotNumber-1)
+      if(media){const local=await loadHistoryMedia(media.mediaId);if(local){await patchCanvasNodesAtOrigin(origin,current=>current.map(item=>item.id===nodeId?{...item,data:{...item.data,videoMediaId:media.mediaId,videoUrl:media.sourceUrl,videoSource:'generated',fileName:local.fileName,status:'待确认成片',videoProgress:100,generationError:undefined}}:item),true);setToastMessage('已取回本地保存的完整视频，可在原 Skill 中继续确认。');return}}
     }
     const pending = filmId ? undefined : node.data.pendingVideoResults?.find(({ id }) => id === pendingId) ?? node.data.pendingVideoResults?.[0]
     let sourceUrl = pending ? pending.sourceUrl : videoNodeSource(node.data)
@@ -6829,7 +6933,6 @@ function App() {
     const taskKey = `video-recover:${nodeId}`
     const controller = beginGenerationTask(taskKey)
     if (!controller) return
-    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
     const update = (data: Partial<CanvasNode['data']>) => patchCanvasNodesAtOrigin(origin, (current) => current.map((item) => item.id === nodeId ? { ...item, data: { ...item.data, ...data } } : item), true)
     updateNodeData(nodeId, { status: '正在恢复本地视频', videoProgress: undefined, generationError: undefined })
     try {
@@ -6942,10 +7045,10 @@ function App() {
   })
   const videoRecoveryContextValue = useMemo(() => ({
     recover: (nodeId: string, shot?: number, pendingId?: string) => recoverVideoNodeRef.current(nodeId, shot, pendingId),
-    cancel: (nodeId: string) => generationTaskControllersRef.current.get(`video-recover:${nodeId}`)?.abort(new DOMException('用户停止取回', 'AbortError')),
+    cancel: (nodeId: string) => (generationTaskControllersRef.current.get(nodeId)??generationTaskControllersRef.current.get(`video-recover:${nodeId}`))?.abort(new DOMException('用户停止取回', 'AbortError')),
     consoleLink: (data: CanvasNode['data'], pending?: PendingVideoResult) => {
       const baseUrl = apiSettings.connections.find(({ id }) => id === (pending?.binding.connectionId ?? data.videoResultBinding?.connectionId ?? data.videoModelConnectionId))?.baseUrl
-      return baseUrl ? apiProviderForBase(baseUrl)?.consoleUrl ?? customApiConsoleUrl(baseUrl) : undefined
+      return baseUrl ? (resolveProviderLabel(baseUrl)==='HFSY'?videoTaskConsoleUrl(baseUrl):apiProviderForBase(baseUrl)?.consoleUrl ?? customApiConsoleUrl(baseUrl)) : undefined
     },
   }), [apiSettings.connections])
 
@@ -7159,7 +7262,7 @@ function App() {
     origin: { projectId: string; canvasId: string },
     patch: (current: CanvasNode[]) => CanvasNode[],
     persist = false,
-  ) => {
+  ) => canvasMutationQueueRef.current.run(origin, async () => {
     const switchBarrier = canvasSwitchBarrierRef.current
     if (switchBarrier && switchBarrier.origin.projectId === origin.projectId && switchBarrier.origin.canvasId === origin.canvasId) {
       await switchBarrier.promise
@@ -7179,13 +7282,15 @@ function App() {
       canvasGraphRef.current = { nodes: nextNodes, edges: canvasGraphRef.current.edges }
     }
     await saveWorkspaceCanvas({ ...canvas, nodes: nextNodes, edges: current.edges, updatedAt: new Date().toISOString() })
-  }
+  })
 
   const appendCanvasGraphAtOrigin = async (
     origin: { projectId: string; canvasId: string },
-    node: CanvasNode,
+    node: CanvasNode | CanvasNode[],
     links: Edge | Edge[] = [],
-  ) => {
+  ) => canvasMutationQueueRef.current.run(origin, async () => {
+    const nodesToAppend=Array.isArray(node)?node:[node]
+    const appendNodes=(current:CanvasNode[])=>[...current,...nodesToAppend.filter(item=>!current.some(existing=>existing.id===item.id))]
     const edgesToAppend = Array.isArray(links) ? links : [links]
     const appendEdges = (current: Edge[]) => [...current, ...edgesToAppend.filter((edge) => !current.some((item) => item.id === edge.id))]
     const switchBarrier = canvasSwitchBarrierRef.current
@@ -7193,15 +7298,15 @@ function App() {
       await switchBarrier.promise
     }
     if (activeProjectIdRef.current === origin.projectId && activeCanvasIdRef.current === origin.canvasId) {
-      setNodes((current) => current.some((item) => item.id === node.id) ? current : [...current, node])
+      const currentGraph = canvasGraphRef.current
+      canvasGraphRef.current = { nodes: appendNodes(currentGraph.nodes), edges: appendEdges(currentGraph.edges) }
+      setNodes(appendNodes)
       if (edgesToAppend.length) setEdges(appendEdges)
       return true
     }
     const canvas = await loadWorkspaceCanvas(origin.canvasId)
     if (!canvas || canvas.projectId !== origin.projectId) return false
-    const nextNodes = (canvas.nodes as CanvasNode[]).some((item) => item.id === node.id)
-      ? canvas.nodes as CanvasNode[]
-      : [...canvas.nodes as CanvasNode[], node]
+    const nextNodes = appendNodes(canvas.nodes as CanvasNode[])
     const nextEdges = appendEdges(canvas.edges as Edge[])
     const updatedAt = new Date().toISOString()
     await saveWorkspaceCanvas({ ...canvas, nodes: nextNodes, edges: nextEdges, updatedAt })
@@ -7209,7 +7314,7 @@ function App() {
       ? { ...item, nodes: nextNodes, edges: nextEdges, updatedAt }
       : item))
     return false
-  }
+  })
 
   const patchAgentPlansAtOrigin = async (
     origin: { projectId: string; canvasId: string; sessionId: string },
@@ -7355,6 +7460,7 @@ function App() {
 
   const workspaceMutationBlocked = () => false
   const destructiveWorkspaceMutationBlocked = () => generationLoading
+    || comparisonControllerRef.current !== null
     || agentBusy
     || agentPlanLocksRef.current.size > 0
     || agentPlans.some((plan) => plan.status === 'running')
@@ -7393,7 +7499,7 @@ function App() {
     setActiveEditorNodeId(null)
     setActiveImageNodeId(null)
     setActiveGenerationNodeId(null)
-    setActiveVideoNodeId(null)
+    setActiveVideoNodeId(null); setActiveAudioNodeId(null)
     setNodeOverlayRect(null)
     if (canvasViewportFrameRef.current !== null) window.cancelAnimationFrame(canvasViewportFrameRef.current)
     canvasViewportFrameRef.current = null
@@ -7415,7 +7521,8 @@ function App() {
     if (!canvas || !project) throw new Error('画布不存在')
     const restoredNodes = (canvas.nodes as CanvasNode[]).map((node) => node.data.kind === 'image'
       ? { ...node, style: { ...node.style, ...getImageGenerationNodeSize(node.data.mediaAspectRatio ?? node.data.imageAspectRatio ?? '16:9') }, data: { ...node.data, imageAspectRatio: node.data.imageAspectRatio ?? '16:9' } }
-      : node.data.kind === 'text' && node.data.promptText === undefined ? { ...node, data: { ...node.data, promptText: node.data.body } } : node)
+      : node.data.kind==='audio'&&node.data.audio?.layoutVersion!==2 ? {...node,style:{...node.style,...getVideoNodeSize('16:9')},data:{...node.data,audio:{...node.data.audio,layoutVersion:2}}} : node.data.kind === 'text' && node.data.promptText === undefined ? { ...node, data: { ...node.data, promptText: node.data.body } } : node)
+    canvasGraphRef.current = { nodes: restoredNodes, edges: canvas.edges as Edge[] }
     activeProjectIdRef.current = projectId
     activeCanvasIdRef.current = canvas.id
     switchBarrier.release()
@@ -8137,6 +8244,23 @@ function App() {
     (node) => node.id === activeGenerationNodeId && node.data.kind === 'image',
   )
   const activeImageGenerationCount = activeGenerationNode?.data.imageGenerationCount ?? 1
+  useEffect(() => setExpandedMediaEditorId(null), [activeCanvasId, activeProjectId, activeGenerationNodeId, activeVideoNodeId])
+  useEffect(() => {
+    if (!expandedMediaEditorId) return
+    const root = document.querySelector<HTMLElement>('.is-media-expanded')
+    if (!root) return
+    const previous = document.activeElement as HTMLElement | null
+    const frame = requestAnimationFrame(() => root.querySelector<HTMLElement>('.atomic-prompt-editor')?.focus())
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || document.querySelector('dialog[open]')) return
+      const controls = [...root.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select,[contenteditable="true"],[tabindex="0"]')].filter(item => item.getClientRects().length)
+      const first = controls[0], last = controls.at(-1)
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+    }
+    window.addEventListener('keydown', trap, true)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('keydown', trap, true); if (previous?.isConnected) previous.focus() }
+  }, [expandedMediaEditorId])
   const activeVideoNode = nodes.find(
     (node) => node.id === activeVideoNodeId && node.data.kind === 'video',
   )
@@ -8277,7 +8401,7 @@ function App() {
     if (!activeGenerationTaskKeys.size && !filmRun?.mediaNodeId) return EMPTY_ACTIVE_GENERATION_NODES
     const active = new Set(Array.from(activeGenerationTaskKeys)
       .flatMap((taskKey) => {
-        const prefix = ['image:', 'text:', 'video-recover:'].find((value) => taskKey.startsWith(value))
+        const prefix = ['image:', 'text:', 'video-recover:', 'image-recover:'].find((value) => taskKey.startsWith(value))
         return prefix ? [taskKey.slice(prefix.length)] : nodes.some((node) => node.id === taskKey && node.data.kind === 'video') ? [taskKey] : []
       }))
     if (filmRun?.mediaNodeId) active.add(filmRun.mediaNodeId)
@@ -8501,6 +8625,19 @@ function App() {
   const selectedGenerationTextReferences = activeGenerationTextReferences.filter((reference) => (
     reference.selected || activeGenerationNode?.data.body.includes(reference.mention)
   ))
+  const assetBriefForNode = (node?: CanvasNode) => {
+    const asset = node?.data.assetSourceId ? savedAssets.find(item => item.id === node.data.assetSourceId) : undefined
+    return asset ? asset.brief : node?.data.assetBrief
+  }
+  const assetGuideForReferences = (references: { nodeId?: string; mediaId?: string; url?: string; name?: string }[]) => assetBriefReferenceGuide(references, nodes.flatMap(node => {
+    const brief = assetBriefForNode(node)
+    return [{ nodeId: node.id, name: getNodeDisplayTitle(node.data), mediaId: node.data.imageMediaId, url: node.data.imageUrl, brief }, { nodeId: node.id, name: getNodeDisplayTitle(node.data), mediaId: node.data.videoMediaId, url: node.data.videoUrl, brief }]
+  }))
+  const referenceBriefGuide = (references: { sourceNodeId?: string }[]) => [...new Set(references.flatMap(reference => {
+    const source = nodes.find(node => node.id === reference.sourceNodeId)
+    const guide = assetBriefGuide(assetBriefForNode(source))
+    return source && guide ? [`素材 ${getConnectedReferenceLabel(source)}：\n${guide}`] : []
+  }))].join('\n\n')
   const reorderImageReferences = (sourceId: string, targetId: string) => {
     if (!activeGenerationNode || sourceId === targetId) return
     const nextOrder = activeImageReferences.map((reference) => reference.id)
@@ -8700,6 +8837,99 @@ function App() {
       setImageMentionRange(null)
     }
   }
+  const currentRecreationNodes = nodes.filter(node => node.data.videoRecreation && hasRecreationContent(node.data.videoRecreation))
+  const updateVideoRecreationGraph = async (session: NonNullable<typeof videoRecreationSession>, draft?: RecreationDraft, added?: CanvasNode) => canvasMutationQueueRef.current.run(session.origin, async () => {
+    const barrier = canvasSwitchBarrierRef.current
+    if (barrier && barrier.origin.projectId === session.origin.projectId && barrier.origin.canvasId === session.origin.canvasId) await barrier.promise
+    const [canvas, record] = await Promise.all([loadWorkspaceCanvas(session.origin.canvasId), draft ? Promise.resolve(undefined) : loadRecreationTaskRecord(session.origin.projectId, session.origin.canvasId, session.id)])
+    if (!canvas || canvas.projectId !== session.origin.projectId) throw new Error('复刻任务的画布已不存在，无法保存节点。')
+    const active = activeProjectIdRef.current === session.origin.projectId && activeCanvasIdRef.current === session.origin.canvasId
+    const apply = (graph: { nodes: CanvasNode[]; edges: Edge[] }) => reconcileRecreationGraph(graph, session, draft || graph.nodes.find(node => node.id === session.id)?.data.videoRecreation || record?.draft || session.initial, added)
+    const next = apply(active ? canvasGraphRef.current : { nodes: canvas.nodes as CanvasNode[], edges: canvas.edges as Edge[] })
+    if (active) {
+      canvasGraphRef.current = next
+      setNodes(current => apply({ nodes: current, edges: canvasGraphRef.current.edges }).nodes)
+      setEdges(current => apply({ nodes: canvasGraphRef.current.nodes, edges: current }).edges)
+    }
+    const updatedAt = new Date().toISOString()
+    await saveWorkspaceCanvas({ ...canvas, ...next, updatedAt })
+    setWorkspaceCanvases(current => current.map(item => item.id === session.origin.canvasId && item.projectId === session.origin.projectId ? { ...item, ...next, updatedAt } : item))
+    return next
+  })
+  const listVideoRecreationTasks = async (scope: 'canvas' | 'project', origin = { projectId: activeProjectId, canvasId: activeCanvasId }): Promise<RecreationTaskSummary[]> => {
+    const [canvases, archived] = await Promise.all([listWorkspaceCanvases(origin.projectId), listRecreationTaskRecords(origin.projectId)])
+    const records = canvases.flatMap(canvas => {
+      const canvasNodes = canvas.id === activeCanvasIdRef.current && origin.projectId === activeProjectIdRef.current ? canvasGraphRef.current.nodes : canvas.nodes as CanvasNode[]
+      return [...canvasNodes].reverse().flatMap(node => node.data.videoRecreation && hasRecreationContent(node.data.videoRecreation) ? [{
+        projectId: origin.projectId, canvasId: canvas.id, canvasName: canvas.name, nodeId: node.id,
+        title: node.data.videoRecreation.source?.name || node.data.videoRecreation.brief.slice(0, 48) || node.data.title,
+        updatedAt: node.data.videoRecreation.updatedAt || canvas.updatedAt, position: node.position, draft: node.data.videoRecreation,
+      }] : [])
+    })
+    return mergeRecreationTaskRecords([...archived, ...records]).filter(task => scope === 'project' || task.canvasId === origin.canvasId).map(recreationTaskSummary)
+  }
+  const reconcileVideoRecreation = async (draft: RecreationDraft, task: { projectId: string; canvasId: string; nodeId: string }, knownNodes?: CanvasNode[]) => {
+    const canvasNodes = knownNodes ?? (task.canvasId === activeCanvasIdRef.current && task.projectId === activeProjectIdRef.current ? canvasGraphRef.current.nodes : (await loadWorkspaceCanvas(task.canvasId))?.nodes as CanvasNode[] | undefined)
+    const imageChoice = enabledImageModels.find(({ connection, model }) => `${connection.id}::${model.id}` === draft.imageModelKey)
+    return recoverRecreationMedia(draft, recreationMediaCandidates(canvasNodes ?? [], task.nodeId), async id => Boolean(await loadHistoryMedia(id)), imageChoice?.connection.baseUrl)
+  }
+  const resumeVideoRecreationTask = async (task: Pick<RecreationTaskSummary, 'projectId' | 'canvasId' | 'nodeId'>) => {
+    const [canvas, archived] = await Promise.all([loadWorkspaceCanvas(task.canvasId), loadRecreationTaskRecord(task.projectId, task.canvasId, task.nodeId)])
+    if (!canvas || canvas.projectId !== task.projectId) throw new Error('原画布已不存在，无法恢复这份任务。')
+    const canvasNodes = task.canvasId === activeCanvasIdRef.current && task.projectId === activeProjectIdRef.current ? canvasGraphRef.current.nodes : canvas.nodes as CanvasNode[]
+    const owner = canvasNodes.find(node => node.id === task.nodeId)
+    const stored = owner?.data.videoRecreation
+    const checkpoint = archived && (!stored?.updatedAt || archived.updatedAt >= stored.updatedAt) ? archived.draft : stored
+    if (!checkpoint) throw new Error('没有找到原任务的制作记录，请在项目历史中选择其他任务。')
+    const draft = await reconcileVideoRecreation(checkpoint, task, canvasNodes)
+    if (task.canvasId !== activeCanvasId || task.projectId !== activeProjectId) await openWorkspaceCanvas(task.canvasId, task.projectId)
+    const origin = { projectId: task.projectId, canvasId: task.canvasId }
+    const position = owner ? recreationAbsolutePosition(canvasNodes, owner) : archived?.position || { x: 100, y: 100 }
+    await updateVideoRecreationGraph({ id: task.nodeId, origin, position, initial: draft }, draft)
+    setAgentOpen(false)
+    setVideoRecreationSession({ id: task.nodeId, origin, position, initial: draft })
+    setToastMessage('已恢复原复刻任务，已完成素材会继续保留')
+  }
+  const openVideoRecreation = async (target?: CanvasNode, brief = '', references: AgentImageReference[] = [], newTask = false, copy?: { draft: RecreationDraft; view: 'source' | 'shots' | 'frames' }) => {
+    setAgentOpen(false)
+    if (videoRecreationSession && !newTask) { videoRecreationRefs.current.get(recreationScopeKey(videoRecreationSession.origin))?.reveal(); return }
+    setVideoParameterMenuOpen(false); setVideoSkillMenuOpen(false)
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    const selectedTaskIds = nodes.filter(node => selectedNodeIds.includes(node.id) || node.id === target?.id).map(node => node.data.videoRecreationGroup?.taskNodeId || node.data.videoRecreationPrompt?.taskNodeId || node.data.videoRecreationAsset?.taskNodeId || node.data.generationSourceNodeId || node.id)
+    const selectedOwner = nodes.find(node => selectedTaskIds.includes(node.id) && node.data.videoRecreation)
+    const existing = newTask ? undefined : target?.data.videoRecreation ? target : selectedOwner?.data.videoRecreation?.result?.mediaId ? undefined : selectedOwner
+    if (existing) { await resumeVideoRecreationTask({ ...origin, nodeId: existing.id }); return }
+    if (!newTask && !target && !brief.trim() && !references.length) {
+      const tasks = await listVideoRecreationTasks('canvas')
+      const unfinished = tasks.find(task => task.status === 'pending' || task.status === 'partial') ?? tasks.find(task => task.status !== 'completed')
+      if (unfinished) { await resumeVideoRecreationTask(unfinished); return }
+    }
+    const source = references.find(reference => reference.kind === 'video')
+    const sourceNode = target?.data.kind === 'video' ? target : undefined
+    const initial: RecreationDraft = copy?.draft ?? {
+      ...emptyRecreationDraft(), brief: brief || target?.data.body || '',
+      textModelKey: agentTextModelKey, imageModelKey: agentImageModelKey,
+      videoModelKey: sourceNode?.data.videoModelId && sourceNode.data.videoModelConnectionId ? `${sourceNode.data.videoModelConnectionId}::${sourceNode.data.videoModelId}` : agentVideoModelKey,
+      ratio: sourceNode?.data.videoAspectRatio && sourceNode.data.videoAspectRatio !== 'auto' ? sourceNode.data.videoAspectRatio : '16:9',
+      source: sourceNode?.data.videoMediaId || sourceNode?.data.videoUrl ? { name: sourceNode.data.fileName || sourceNode.data.title, nodeId: sourceNode.id, mediaId: sourceNode.data.videoMediaId, url: publicImageSourceUrl(sourceNode.data.mediaSourceUrl || sourceNode.data.videoUrl) }
+        : source ? { name: source.name, nodeId: source.nodeId, mediaId: source.mediaId, url: publicImageSourceUrl(source.url) }
+          : sourceNode?.data.videoReferenceMediaId || sourceNode?.data.videoReferenceUrl ? { name: sourceNode.data.videoReferenceFileName || '参考原片', mediaId: sourceNode.data.videoReferenceMediaId, url: publicImageSourceUrl(sourceNode.data.videoReferenceUrl) } : undefined,
+    }
+    const id = `recreation-${crypto.randomUUID()}`
+    if (references.some(reference => reference.kind !== 'video')) {
+      try {
+        const signal = AbortSignal.timeout(45000)
+        initial.brandImages = await Promise.all(references.filter(reference => reference.kind !== 'video').slice(0, RECREATION_LIMITS.images).map(async reference => prepareReferenceImageForRequest(await readAgentImageReference(reference, signal), signal, reference.name)))
+        initial.brandNodeIds = references.filter(reference => reference.kind !== 'video').slice(0, RECREATION_LIMITS.images).map(reference => reference.nodeId)
+      } catch (error) { setToastMessage(error instanceof Error ? error.message : '品牌参考图读取失败，请在复刻窗口中重新添加。') }
+    }
+    const sourcePosition = target ? recreationAbsolutePosition(canvasGraphRef.current.nodes, target) : undefined
+    const position = sourcePosition ? { x: sourcePosition.x + (Number(target?.style?.width) || 340) + 120, y: sourcePosition.y } : screenToFlowPosition({ x: Math.max(180, window.innerWidth * .22), y: 160 })
+    const graph = await updateVideoRecreationGraph({ id, origin, position, initial }, initial)
+    setVideoRecreationSession({ id, origin, position, initial, initialView: copy?.view })
+    const owner = graph.nodes.find(node => node.id === id)
+    if (owner && activeProjectIdRef.current === origin.projectId && activeCanvasIdRef.current === origin.canvasId) { const point = recreationAbsolutePosition(graph.nodes, owner); void setCenter(point.x + 220, point.y + 180, { zoom: Math.min(1, Math.max(.65, canvasZoom)), duration: reduceMotion ? 0 : 280 }) }
+  }
   const openSkillConversation = (skill: SkillManifest, subject = '', references: AgentImageReference[] = []) => {
     setAgentSkillSelections((current) => ({ ...current, [agentConversationId]: { id: crypto.randomUUID(), skill } }))
     if (subject.trim()) setAgentSkillDraft({ conversationId: agentConversationId, subject })
@@ -8753,12 +8983,14 @@ function App() {
   }
   const launchSkillFromFactory = (skill: SkillManifest) => {
     setSkillFactoryOpen(false)
+    if (isVideoRecreationSkill(skill)) { void openVideoRecreation(undefined, welcomeSkillDraft); setWelcomeSkillDraft(''); return }
     openSkillConversation(skill, welcomeSkillDraft)
     setWelcomeSkillDraft('')
   }
   const getFilmPlanModels = (plan: NonNullable<AgentMessage['filmPlan']>, values = plan.values) => {
     const modelKey = ({ connection, model }: (typeof enabledImageModels)[number]) => `${connection.id}::${model.id}`
-    const referenceMinimum = values.character === '多角色' ? Number(values.characterCount ?? 2) + 1 : 2
+    const characterCount = values.character === '多角色' ? Number(values.characterCount ?? 2) : 1
+    const referenceMinimum = plan.skillSlug === 'cartoon-ad' && !plan.nodeId ? characterCount + 3 + plan.references.length : characterCount + 1
     const imageChoices = enabledImageModels.flatMap((choice) => {
       const { connection, model } = choice
       const capability = getImageModelCapabilities(connection.baseUrl, model.id)
@@ -8772,12 +9004,14 @@ function App() {
       return choice.connection.apiKey && profile ? [{ ...choice, profile }] : []
     })
     const compatible = videoChoices.filter(({ profile }) => profile.ratios.includes(String(values.ratio))
-      && (profile.maxImages ?? 8) >= referenceMinimum + (plan.skillSlug === 'cartoon-ad' ? 1 : 0))
+      && (profile.maxImages ?? 8) >= referenceMinimum + (plan.skillSlug === 'cartoon-ad' && plan.nodeId ? 1 : 0))
     const requestedResolution = String(values.resolution ?? (plan.skillSlug === 'cartoon-ad' ? '720p' : ''))
     const image = plan.imageModelKey ? imageChoices.find((choice) => modelKey(choice) === plan.imageModelKey)
       : imageChoices.find(({ model }) => model.name === plan.confirmed?.models.split(' + ')[0]) ?? imageChoices.find((choice) => modelKey(choice) === agentImageModelKey) ?? imageChoices.find(({ model }) => isFilmImageModel(model.id)) ?? imageChoices[0]
+    const durationCompatible = plan.skillSlug === 'cartoon-ad' && !plan.nodeId ? compatible.filter(choice => !filmWholeDurationIssue(selectFilmResolution(choice.profile, requestedResolution, choice.model.id), Number(values.duration))) : compatible
+    const preferredVideos = durationCompatible.length ? durationCompatible : compatible
     const video = plan.videoModelKey ? compatible.find((choice) => modelKey(choice) === plan.videoModelKey)
-      : compatible.find(({ model }) => model.name === plan.confirmed?.models.split(' + ').at(-1)) ?? compatible.find((choice) => modelKey(choice) === agentVideoModelKey) ?? compatible.find(({ profile }) => profile.resolutions.some((item) => item === requestedResolution)) ?? compatible[0]
+      : preferredVideos.find(({ model }) => model.name === plan.confirmed?.models.split(' + ').at(-1)) ?? preferredVideos.find((choice) => modelKey(choice) === agentVideoModelKey) ?? preferredVideos.find(({ profile }) => profile.resolutions.some((item) => item === requestedResolution)) ?? preferredVideos[0]
     const choices = {
       imageModels: imageChoices.map((choice) => ({ key: modelKey(choice), name: choice.model.name, connectionName: choice.connection.name })),
       videoModels: compatible.map((choice) => ({ key: modelKey(choice), name: choice.model.name, connectionName: `${choice.connection.name} · ${selectFilmResolution(choice.profile, requestedResolution, choice.model.id).resolution}` })),
@@ -8787,6 +9021,10 @@ function App() {
     if (!compatible.length) return { ...choices, issue: '已连接的视频模型无法满足此方案的参考图数量或画幅。', settings: true } as const
     if (!image || !video) return { ...choices, issue: '原来选的模型不可用，请重新选择。', settings: false } as const
     const profile = selectFilmResolution(video.profile, requestedResolution, video.model.id)
+    if (plan.skillSlug === 'cartoon-ad' && !plan.nodeId) {
+      const issue = filmWholeDurationIssue(profile, Number(values.duration))
+      if (issue) return { ...choices, issue, settings: false } as const
+    }
     return { ...choices, image, video, profile } as const
   }
   const runFilmSkill = async (messageId: string) => {
@@ -8797,7 +9035,7 @@ function App() {
       setToastMessage('正在取回视频镜头，完成后再继续制作。')
       return
     }
-    if (plan.nodeId && nodes.some(({ id, data }) => (id === `${plan.nodeId}-video` || id === plan.nodeId) && data.videoMediaId)) return
+    if (plan.nodeId && nodes.some(({ id, data }) => (id === `${plan.nodeId}-video` || id === plan.nodeId) && data.videoMediaId&&data.status==='已完成')) return
     const skill = OFFICIAL_FILM_SKILLS.find(({ slug }) => slug === plan.skillSlug)
     const draft = skill && resolveFilmDraft(skill, plan, plan.references.length > 0)
     if (!skill || !draft) return
@@ -8839,7 +9077,7 @@ function App() {
     const skillData = { activeSkillId: skillKey(skill), activeSkillName: skill.name }
     let mediaNodeId: string | undefined
     let editor: Awaited<ReturnType<typeof prepareFilmEditor>> | undefined
-    let checkpoint: FilmCheckpoint = { media: [], reviews: [], mapStoryboardPanels: !plan.nodeId }
+    let checkpoint: FilmCheckpoint = { media: [], reviews: [], mapStoryboardPanels: !plan.nodeId, ...(!plan.nodeId && skill.slug === 'cartoon-ad' ? { pipeline: 'cartoon-whole-v1' as const } : {}) }
     let checkpointWrite = Promise.resolve()
     let reviewIndex = 0
     const temporaryUrls: string[] = []
@@ -8863,7 +9101,8 @@ function App() {
       const recovered = media.kind === 'video' ? checkpoint.recoveredClips?.find((entry) => entry.index === media.index && entry.attempt === (media.attempt ?? 0)) : undefined
       const pending = media.kind === 'video' && checkpoint.videoTasks?.find(sameMedia)
       if (!saved && !recovered && pending) {
-        await update(videoNodeId, { status: '正在恢复本地视频' })
+        setFilmRun({ conversationId: agentConversationId, nodeId, mediaNodeId: videoNodeId, label: '正在取回原视频任务' })
+        await update(videoNodeId, { status: '正在恢复本地视频', videoTaskId: pending.taskId, videoTaskSubmittedAt: pending.submittedAt, videoUrl: pending.sourceUrl, videoResultBinding: { connectionId: video.connection.id, modelId: video.model.id } })
         const result = await recoverGeneratedVideoTask(videoSettings, pending.taskId, controller.signal)
         const fileName = `${skill.slug}-clip-${media.index + 1}.mp4`
         const archived = await archive({ ...media, fileName, blob: result.blob, sourceUrl: result.sourceUrl })
@@ -8887,6 +9126,7 @@ function App() {
         checkpoint.media.push({ ...media, mediaId, sourceUrl })
         await saveCheckpoint()
       }
+      if(media.kind==='video')await update(videoNodeId,{videoMediaId:mediaId,videoUrl:sourceUrl,videoSource:'generated',fileName:stored.fileName,status:'待确认成片',videoProgress:100,generationError:undefined})
       const url = media.kind === 'image' ? sourceUrl || URL.createObjectURL(stored.blob) : undefined
       if (url && !sourceUrl) temporaryUrls.push(url)
       return { mediaId, blob: stored.blob, fileName: stored.fileName, url }
@@ -8946,10 +9186,12 @@ function App() {
         id: nodeId, type: 'disy', position: { x: position.x, y: startY }, style: { width: 420, height: 160 },
         data: { kind: 'text', title: `${skill.name} · 成片简报`, body: subject, ...skillData },
       })
-      // Prepare the local editor before any paid requests.
-      editor = await prepareFilmEditor()
+      // Historical segmented tasks retain their original checkpoints and editor.
+      const wholeCartoon = checkpoint.pipeline === 'cartoon-whole-v1'
+      if (!wholeCartoon) editor = await prepareFilmEditor()
+      setStoryboardCompositionProgress(0)
       const references = plan.references
-      const referenceUrls = await Promise.all(references.slice(0, 3).map(async (reference) => {
+      const referenceUrls = await Promise.all((wholeCartoon ? references : references.slice(0, 3)).map(async (reference) => {
         const archived = reference.mediaId ? await loadHistoryMedia(reference.mediaId) : undefined
         return archived ? prepareReferenceImageForRequest(archived.blob, controller.signal) : reference.url
       }))
@@ -8958,7 +9200,7 @@ function App() {
         image: { baseUrl: image.connection.baseUrl, apiKey: image.connection.apiKey, authMode: image.connection.authMode, model: image.model.id },
         imageResolution: image.resolution, imageReferenceLimit: image.referenceLimit,
         video: videoSettings,
-        references: referenceUrls.filter(Boolean), onProgress: setProgress, review, restoreMedia, mapStoryboardPanels: checkpoint.mapStoryboardPanels,
+        references: referenceUrls.filter(Boolean), onProgress: setProgress, review, restoreMedia, mapStoryboardPanels: checkpoint.mapStoryboardPanels, wholeCartoon,
         onImageStart: async ({ index, stage, title, prompt, aspectRatio }, restored) => {
           const imageNodeId = `${nodeId}-image-${index}`
           const imageAspectRatio = aspectRatio as ImageAspectRatio
@@ -8989,7 +9231,7 @@ function App() {
             id: videoNodeId, type: 'disy', style: getVideoNodeSize(ratio),
             position: { x: position.x + 3 * columnGap, y: startY + 220 },
             data: {
-              kind: 'video', title: `${skill.name} · 成片`, body: subject, status: '生成视频镜头', ...skillData,
+              kind: 'video', title: `${skill.name} · 成片`, body: subject, status: '生成视频镜头',videoTaskSubmittedAt:new Date().toISOString(), ...skillData,
               videoGenerationMethod: 'reference', videoAspectRatio: ratio, videoResolution: profile.resolution, videoDuration: Number(values.duration),
               videoModelId: video.model.id, videoModelName: video.model.name, videoModelConnectionId: video.connection.id,
             },
@@ -9000,9 +9242,16 @@ function App() {
         },
         onVideoProgress: (percent, label) => { void update(videoNodeId, { videoProgress: percent, status: label }) },
         onVideoTask: async (media, taskId) => {
-          (checkpoint.videoTasks ??= []).push({ ...media, taskId })
+          const submittedAt = new Date().toISOString();
+          (checkpoint.videoTasks ??= []).push({ ...media, taskId,submittedAt })
           await saveCheckpoint()
-          await update(videoNodeId, { videoTaskId: taskId, videoResultBinding: { connectionId: video.connection.id, modelId: video.model.id } })
+          await update(videoNodeId, { videoTaskId: taskId,videoTaskSubmittedAt:submittedAt, videoResultBinding: { connectionId: video.connection.id, modelId: video.model.id } })
+        },
+        onVideoResult:async(_media,sourceUrl,taskId)=>{
+          const task=checkpoint.videoTasks?.find(item=>item.taskId===taskId)
+          if(task)task.sourceUrl=sourceUrl
+          await saveCheckpoint()
+          await update(videoNodeId,{videoTaskId:taskId,videoUrl:sourceUrl,status:'生成完成 · 正在下载'})
         },
         onLog: (log, prompt) => {
           const selection = log.kind === 'video' ? video : image
@@ -9016,6 +9265,7 @@ function App() {
           const { kind, index, attempt, prompt, model, sourceUrl } = media
           checkpoint.media.push({ kind, index, attempt, prompt, model, sourceUrl, mediaId: archived.mediaId })
           await saveCheckpoint()
+          if (media.kind === 'video')await update(videoNodeId,{videoMediaId:archived.mediaId,videoUrl:sourceUrl,videoSource:'generated',fileName,status:'待确认成片',videoProgress:100,generationError:undefined})
           if (media.kind === 'image') {
             const imageNodeId = imageNodeIds.get(media.index)
             if (imageNodeId) await update(imageNodeId, { status: '已完成', imageMediaId: archived.mediaId, imageSource: 'generated', fileName })
@@ -9024,10 +9274,15 @@ function App() {
           }
         },
       })
-      setProgress('正在合并分镜', 86)
-      await update(videoNodeId, { status: '正在合并分镜', videoProgress: 0 })
       let lastEditPercent = -1
-      const result = await editFilmClips(clips, ratio, filmResolutionHeight(profile.resolution), editor, controller.signal, (percent) => {
+      const result = wholeCartoon ? await (async () => {
+        if (clips.length !== 1) throw new Error('完整视频任务返回数量异常，已保留返回素材。')
+        setProgress('正在核对完整视频', 95)
+        const actual = await withRecreationVideo(clips[0].blob, controller.signal, async element => element.duration)
+        const issue = recreationWholeDurationIssue(actual, Number(values.duration))
+        if (issue) throw new Error(issue)
+        return { blob: clips[0].blob, duration: actual }
+      })() : await editFilmClips(clips, ratio, filmResolutionHeight(profile.resolution), editor!, controller.signal, (percent) => {
         setProgress('正在合并分镜', 86 + percent * .13)
         const rounded = Math.min(99, Math.round(percent))
         if (rounded !== lastEditPercent) {
@@ -9297,7 +9552,7 @@ function App() {
     }
     setActiveGenerationNodeId(null)
     setActiveImageNodeId(null)
-    setActiveVideoNodeId(null)
+    setActiveVideoNodeId(null); setActiveAudioNodeId(null)
     setActiveEditorNodeId(null)
     setToastMessage(`已上传 ${file.name}`)
   }
@@ -9578,17 +9833,22 @@ function App() {
       id,
       type: 'disy',
       position: { x: source.position.x + 330, y: source.position.y + 24 },
-      data: { kind: 'upload', title, body: '', fileName: `${source.data.fileName || title}-${suffix}.png`, imageUrl, generationSourceNodeId: sourceId },
+      data: { kind: 'upload', title, body: '', director: inheritDirectorSettings(source.data), fileName: `${source.data.fileName || title}-${suffix}.png`, imageUrl, generationSourceNodeId: sourceId },
     }
     setNodes((current) => [...current, derived])
     setEdges((current) => [...current, { id: `edge-${crypto.randomUUID()}`, source: sourceId, target: id, type: 'luminous' }])
   }, [nodes, setEdges, setNodes])
 
-  const captureVideoFrame = useCallback(async (nodeId: string, frame: 'current' | 'first' | 'last') => {
+  const frameCaptureBusyRef = useRef(new Set<string>())
+  const captureVideoFrame = useCallback(async (nodeId: string, frame: 'current' | 'first' | 'last', continueNext = false, boardId?: string) => {
     setFrameCaptureMenuNodeId(null)
     const source = nodes.find((node) => node.id === nodeId && node.data.kind === 'video')
-    if (!source) return
+    if (!source || frameCaptureBusyRef.current.has(nodeId)) return
+    frameCaptureBusyRef.current.add(nodeId)
+    const origin = { projectId:activeProjectIdRef.current, canvasId:activeCanvasIdRef.current }
+    const position = getInternalNode(nodeId)?.internals.positionAbsolute ?? source.position
     let ownedObjectUrl = ''
+    let releaseDecoder = () => {}
     try {
       const renderedVideo = shellRef.current?.querySelector<HTMLVideoElement>(`.react-flow__node[data-id="${CSS.escape(nodeId)}"] video`)
       const directUrl = renderedVideo?.currentSrc || renderedVideo?.src || source.data.videoUrl || ''
@@ -9598,21 +9858,24 @@ function App() {
       if (!sourceUrl) throw new Error('视频媒体读取失败')
 
       const video = document.createElement('video')
+      releaseDecoder = () => { video.pause(); video.removeAttribute('src'); video.load() }
       video.muted = true
       video.preload = 'auto'
       video.playsInline = true
       if (/^https?:/i.test(sourceUrl)) video.crossOrigin = 'anonymous'
       video.src = sourceUrl
       await new Promise<void>((resolve, reject) => {
-        video.onloadedmetadata = () => resolve()
-        video.onerror = () => reject(new Error('视频无法解码'))
+        const timeout = window.setTimeout(() => reject(new Error('视频读取超时，请确认原视频可以播放')), 15_000)
+        video.onloadedmetadata = () => { window.clearTimeout(timeout); resolve() }
+        video.onerror = () => { window.clearTimeout(timeout); reject(new Error('视频无法解码')) }
       })
-      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Math.max(.1, Number(source.data.videoDuration) || 4)
+      const duration = video.duration
+      if (!Number.isFinite(duration) || duration <= 0 || !video.videoWidth || !video.videoHeight) throw new Error('无法读取原视频的实际时长与画面尺寸')
       const currentTime = renderedVideo && Number.isFinite(renderedVideo.currentTime) ? renderedVideo.currentTime : 0
       const targetTime = frame === 'first' ? 0 : frame === 'last' ? Math.max(0, duration - .04) : Math.max(0, Math.min(duration - .01, currentTime))
       if (Math.abs(video.currentTime - targetTime) > .002) {
         await new Promise<void>((resolve, reject) => {
-          const timeout = window.setTimeout(resolve, 2400)
+          const timeout = window.setTimeout(() => reject(new Error('视频画面定位超时，请重试')), 8000)
           video.onseeked = () => { window.clearTimeout(timeout); resolve() }
           video.onerror = () => { window.clearTimeout(timeout); reject(new Error('无法定位到所选画面')) }
           video.currentTime = targetTime
@@ -9620,7 +9883,7 @@ function App() {
       }
       if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
         await new Promise<void>((resolve, reject) => {
-          const timeout = window.setTimeout(resolve, 1800)
+          const timeout = window.setTimeout(() => reject(new Error('视频画面读取超时，请重试')), 8000)
           video.onloadeddata = () => { window.clearTimeout(timeout); resolve() }
           video.onerror = () => { window.clearTimeout(timeout); reject(new Error('视频画面读取失败')) }
         })
@@ -9632,14 +9895,40 @@ function App() {
       if (!context) throw new Error('浏览器不支持视频截帧')
       context.drawImage(video, 0, 0, canvas.width, canvas.height)
       const label = frame === 'first' ? '首帧' : frame === 'last' ? '尾帧' : '当前帧'
+      if (continueNext) {
+        const blob = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('无法保存视频尾帧')),'image/png'))
+        const mediaId=`continuation-frame-${crypto.randomUUID()}`, createdAt=new Date().toISOString()
+        await saveHistoryMedia({id:mediaId,blob,fileName:'continuation-frame.png',createdAt})
+        const url=URL.createObjectURL(blob)
+        historyMediaObjectUrlsRef.current.set(mediaId,url)
+        const frameId=`continuation-frame-${crypto.randomUUID()}`, nextId=`continuation-video-${crypto.randomUUID()}`
+        const ratio=source.data.videoAspectRatio&&source.data.videoAspectRatio!=='auto'?source.data.videoAspectRatio:'16:9'
+        const next:CanvasNode={id:nextId,type:'disy',position:{x:position.x+(Number(source.style?.width)||360)+420,y:position.y},style:getVideoNodeSize(ratio),selected:true,data:{kind:'video',director:inheritDirectorSettings(source.data,'video'),title:`${getNodeDisplayTitle(source.data)} · 下一镜`,body:'延续上一镜的主体、光线和场景，镜头自然衔接。',promptText:'延续上一镜的主体、光线和场景，镜头自然衔接。',videoDuration:source.data.videoDuration||4,videoAspectRatio:ratio,videoResolution:source.data.videoResolution||'720p',videoGenerationMethod:'image',videoFirstFrameUrl:url,videoFirstFrameMediaId:mediaId,videoModelConnectionId:source.data.videoModelConnectionId,videoModelId:source.data.videoModelId,videoModelName:source.data.videoModelName,generationSourceNodeId:source.id,status:'待生成'}}
+        const frameNode:CanvasNode={id:frameId,type:'disy',position:{x:position.x+(Number(source.style?.width)||360)+60,y:position.y},data:{kind:'upload',director:inheritDirectorSettings(source.data),title:`${getNodeDisplayTitle(source.data)} · 尾帧`,body:'',imageUrl:url,imageMediaId:mediaId,fileName:'continuation-frame.png',generationSourceNodeId:source.id}}
+        await appendCanvasGraphAtOrigin(origin,frameNode,{id:`edge-${crypto.randomUUID()}`,source:source.id,target:frameId,type:'luminous',data:{referenceSelected:false}})
+        await appendCanvasGraphAtOrigin(origin,next,{id:`edge-${crypto.randomUUID()}`,source:frameId,target:nextId,type:'luminous',data:{referenceSelected:false}})
+        await patchCanvasNodesAtOrigin(origin,current=>current.map(node=>{
+          if(node.id!==boardId||!node.data.storyboard)return {...node,selected:node.id===nextId}
+          const previous=node.data.storyboard.shots.find(shot=>storyboardVideoNodeId(shot)===source.id)
+          return {...node,selected:false,data:{...node.data,storyboard:previous?insertStoryboardShotAfter(node.data.storyboard,previous.id,storyboardShotFromMedia(next)):node.data.storyboard}}
+        }))
+        if(origin.canvasId===activeCanvasIdRef.current&&origin.projectId===activeProjectIdRef.current){
+          setStoryboardEditorId(undefined);setActiveGenerationNodeId(null);setActiveEditorNodeId(null);setActiveImageNodeId(null);setActiveVideoNodeId(nextId)
+          void setCenter(next.position.x+180,next.position.y+110,{zoom:Math.max(canvasZoom,.65),duration:reduceMotion?0:250})
+        }
+        setToastMessage('尾帧已作为下一镜首帧，请确认描述、模型和参数后生成')
+        return
+      }
       createDerivedImage(source.id, canvas.toDataURL('image/png'), `${getNodeDisplayTitle(source.data)} · ${label}`, `frame-${frame}`)
       setToastMessage(`已截取${label}并创建图片节点`)
     } catch (error) {
       setToastMessage(error instanceof Error ? `截帧失败：${error.message}` : '视频截帧失败')
     } finally {
+      releaseDecoder()
       if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl)
+      frameCaptureBusyRef.current.delete(nodeId)
     }
-  }, [createDerivedImage, nodes])
+  }, [createDerivedImage, nodes, appendCanvasGraphAtOrigin, patchCanvasNodesAtOrigin, getInternalNode, setCenter, canvasZoom, reduceMotion])
 
   const ensureDurableNodeImage = useCallback(async (source: CanvasNode, label = '参考图') => {
     if (!source.data.imageUrl && !source.data.imageMediaId) throw new Error(`${label}不存在`)
@@ -9756,6 +10045,7 @@ function App() {
       data: {
         kind: 'image',
         title: skill.name,
+        director: inheritDirectorSettings(source.data,'image'),
         body: prepared.prompt,
         promptText: undefined,
         status: '待生成',
@@ -9772,7 +10062,7 @@ function App() {
     setMultiGridMenuNodeId(null)
     setImageMoreMenuNodeId(null)
     setActiveImageNodeId(null)
-    setActiveVideoNodeId(null)
+    setActiveVideoNodeId(null); setActiveAudioNodeId(null)
     setActiveEditorNodeId(null)
     setActiveGenerationNodeId(id)
     setToastMessage(`已创建并连接“${skill.name}”节点，请检查提示词后手动生成`)
@@ -9844,7 +10134,7 @@ function App() {
       position: { x: currentSource.position.x + 330, y: currentSource.position.y + 24 },
       style: source.style ? { ...source.style } : getImageGenerationNodeSize('auto'),
       data: {
-        kind: 'image', title: '透明抠图', body: description, promptText: description, status: '已完成',
+        kind: 'image', title: '透明抠图', director: inheritDirectorSettings(source.data,'image'), body: description, promptText: description, status: '已完成',
         imageUrl, imageMediaId: outputMediaId, fileName, imageVariants: [variant], activeImageVariantId: variant.id,
         generationSourceNodeId: source.id, referenceImageUrl: durable.url,
         referenceImageName: getNodeDisplayTitle(source.data), referenceImageMediaId: durable.mediaId,
@@ -10031,6 +10321,7 @@ function App() {
     settings: Parameters<typeof requestRemoteText>[0], prompt: string,
     options: Parameters<typeof requestRemoteText>[2] & {
       onModelAttempt?: (model: typeof enabledTextModels[number]) => void
+      recoveryUI?: 'dialog' | 'inline'
       history?: { prompt: string; canvasId?: string; nodeId?: string; label?: string }
     } = {},
   ) => {
@@ -10047,12 +10338,13 @@ function App() {
         kind: 'text', status: 'success', prompt: historyContext.prompt, canvasId: historyContext.canvasId, nodeId: historyContext.nodeId,
         modelId: candidate.model.id, modelName: candidate.model.name, connectionName: candidate.connection.name,
         requestedCount: 1, outputCount: 1, preview: [historyContext.label, output.slice(0, 240)].filter(Boolean).join(' · '),
+        ...(historyContext.prompt === '视频复刻 · 原片拆解' ? { textOutput: output } : {}),
       }, projectId)
       return output
     }, {
       signal: options.signal,
       onAttempt: options.onModelAttempt,
-      chooseNext: (current, error) => new Promise((resolve, reject) => {
+      chooseNext: options.recoveryUI === 'inline' ? undefined : (current, error) => new Promise((resolve, reject) => {
         options.signal?.throwIfAborted()
         const normalized = normalizeGenerationError(error)
         const detail = normalized.detail.replaceAll(current.connection.apiKey || '\u0000', '[已隐藏凭据]')
@@ -10143,7 +10435,7 @@ function App() {
       setWorkspaceProjects(projects)
       setWorkspaceCanvases(canvases)
       if (assets) setSavedAssets(assets)
-      setAssetFolders(auxiliary.folders as AssetFolder[])
+      setAssetFolders(readAssetFolderList(auxiliary.folders))
       setGenerationHistory(auxiliary.generationHistory as GenerationRecord[])
       setOutputHistory(auxiliary.outputHistory as OutputHistoryRecord[])
       setTransferProgress(null)
@@ -10157,12 +10449,188 @@ function App() {
     .filter((model) => model.enabled && model.capability === 'image')
     .map((model) => ({ connection, model }))), [apiSettings.connections])
   const enabledVideoModels = useMemo(() => apiSettings.connections.filter(isConnectionUsable).flatMap((connection) => connection.models
-    .filter((model) => model.enabled && model.capability === 'video')
+    .filter((model) => model.enabled && model.capability === 'video' && !/upscale|超分|enhanc/i.test(model.id+' '+model.name))
     .map((model) => ({ connection, model }))), [apiSettings.connections])
+  const enabledAudioModels = useMemo(() => apiSettings.connections.filter(connection=>isConnectionUsable(connection)&&connection.apiKey).flatMap(connection=>connection.models.filter(model=>model.enabled&&model.capability==='audio').map(model=>({connection,model}))).sort((a,b)=>Number(b.model.id==='seed-audio-1.5')-Number(a.model.id==='seed-audio-1.5')), [apiSettings.connections])
+  const upscaleModels = apiSettings.connections.filter(connection=>isConnectionUsable(connection)&&connection.apiKey).flatMap(connection=>connection.models.filter(model=>model.enabled&&model.capability==='video'&&/upscale|超分|enhanc/i.test(model.id+' '+model.name)).map(model=>({connection,model}))).sort((a,b)=>Number(b.model.id==='video-upscale')-Number(a.model.id==='video-upscale')).map(({connection,model})=>({key:`${connection.id}::${model.id}`,name:model.name,provider:connection.name,model:model.id}))
+
+  const mediaTaskConnection = (task: MediaTaskRequest) => {
+    const connection=apiSettings.connections.find(connection=>task.modelKey.startsWith(connection.id+'::'))
+    if(!connection?.apiKey||!isConnectionUsable(connection))throw new Error('请先在 API 设置中连接此任务提交时使用的 API，再取回原结果。')
+    return {baseUrl:connection.baseUrl,apiKey:connection.apiKey,authMode:connection.authMode,model:String(task.body.model)}
+  }
+  const createVideoFromAudio = async (audioId:string) => {
+    const source=nodes.find(node=>node.id===audioId&&node.data.kind==='audio');if(!source)return
+    const selected=enabledVideoModels.find(({connection,model})=>`${connection.id}::${model.id}`===agentVideoModelKey&&videoAudioRules(connection.baseUrl,model.id))||enabledVideoModels.find(({connection,model})=>connection.apiKey&&videoAudioRules(connection.baseUrl,model.id))
+    if(!selected){setToastMessage('请先连接支持参考音频的视频模型，例如 HappyWan 或 Seedance。');return}
+    const origin={projectId:activeProjectId,canvasId:activeCanvasId},groupId=`audio-video-group-${crypto.randomUUID()}`,videoId=`audio-video-${crypto.randomUUID()}`,imageId=`audio-video-image-${crypto.randomUUID()}`
+    const at=recreationAbsolutePosition(nodes,source)
+    const position=availableCanvasPosition({x:at.x+500,y:at.y-64,width:1000,height:590},nodes.map(node=>({...recreationAbsolutePosition(nodes,node),width:Number(node.style?.width)||384,height:Number(node.style?.height)||280})))
+    const group:CanvasNode={id:groupId,type:'disy',position,style:{width:1000,height:590},data:{kind:'group',title:'音频生视频',body:'上传人物或场景图片，再填写动作。确认生成前不会提交请求。',groupExpandedWidth:1000,groupExpandedHeight:590,groupCollapsed:false,groupNodeCount:2}}
+    const image:CanvasNode={id:imageId,type:'disy',parentId:groupId,position:{x:32,y:90},data:{kind:'upload',title:'画面参考',body:'上传人物、角色或场景图片。'}}
+    const video:CanvasNode={id:videoId,type:'disy',parentId:groupId,position:{x:420,y:90},style:getVideoNodeSize('16:9'),selected:true,data:{kind:'video',title:'音频生视频',body:'参考音频中的节奏、情绪与声音，让画面中的人物自然表演，保持角色和动作连续。',status:'待生成',videoGenerationMethod:'omni',videoAspectRatio:'16:9',videoDuration:5,videoResolution:getVideoModelCapabilities(selected.model.id,selected.connection.baseUrl).defaultResolution||'720p',videoModelId:selected.model.id,videoModelConnectionId:selected.connection.id,videoModelName:selected.model.name,videoGenerateAudio:true}}
+    await appendCanvasGraphAtOrigin(origin,[group,image,video],[{id:`${audioId}-${videoId}`,source:audioId,target:videoId,type:'luminous',data:{referenceSelected:true}},{id:`${imageId}-${videoId}`,source:imageId,target:videoId,type:'luminous',data:{referenceSelected:true}}])
+    setNodes(current=>current.map(node=>({...node,selected:node.id===videoId})));setActiveAudioNodeId(null);setActiveVideoNodeId(videoId);setToastMessage('已建好音频与图片到视频的连线，补充画面后再点击生成')
+    void setCenter(position.x+500,position.y+290,{zoom:.75,duration:200})
+  }
+  const audioHostingConnection=(connection:Pick<ApiRequestSettings,'baseUrl'|'apiKey'|'authMode'>)=>{
+    if(resolveProviderLabel(connection.baseUrl)==='HFSY')return connection
+    const hosting=apiSettings.connections.find(item=>isConnectionUsable(item)&&item.apiKey&&resolveProviderLabel(item.baseUrl)==='HFSY')
+    if(!hosting)throw new Error('本地音频需要可供模型下载的托管地址。请连接 HFSY 作为参考素材托管，或直接粘贴你自己的公网音频链接。当前模型尚未提交生成。')
+    return hosting
+  }
+  const importVideoReferenceAudio = async (input:File[]|string,modelKey:string,current:string[]) => {
+    const selected=enabledVideoModels.find(({connection,model})=>`${connection.id}::${model.id}`===modelKey)
+    if(!selected?.connection.apiKey)throw new Error('请先选择已连接的视频 API 与模型。')
+    const rules=videoAudioRules(selected.connection.baseUrl,selected.model.id);if(!rules)throw new Error('当前模型不支持参考音频，请切换支持音频的模型。')
+    const source=typeof input==='string'?nodes.find(node=>node.id===input):undefined
+    const files=typeof input==='string'?[]:input
+    const incoming=source?[source]:files
+    if(rules.count!==undefined&&current.length+incoming.length>rules.count)throw new Error(`当前已有 ${current.length} 段，新增 ${incoming.length} 段将超出模型上限 ${rules.count}，请减少素材。`)
+    const signal=AbortSignal.timeout(90000),urls:string[]=[]
+    for(const [index,value]of incoming.entries()){
+      const isFile=value instanceof File
+      const blob=isFile?value: value.data.audio?.mediaId?(await loadHistoryMedia(value.data.audio.mediaId))?.blob:undefined
+      let url=isFile?undefined:publicImageSourceUrl(value.data.audio?.sourceUrl||'')
+      if(blob){const type=await audioMime(blob),metadata=await readReferenceMediaMetadata('audio','',blob,signal);if(!type)throw new Error(`音频 ${index+1} 格式无法识别，请换用受支持的音频。`);const issue=referenceMediaIssue({...metadata,type,bytes:blob.size},{types:rules.types,maxMB:rules.maxMB,seconds:rules.minSeconds!==undefined&&rules.maxSeconds!==undefined?[rules.minSeconds,rules.maxSeconds]:undefined});if(issue)throw new Error(`音频 ${index+1}：${issue}。请裁剪或压缩后重试。`);if(!url)url=await publishHfsyReferenceAudio(audioHostingConnection(selected.connection),blob,signal)}
+      if(!url)throw new Error('画布音频文件丢失，请重新生成或上传。')
+      urls.push(url)
+    }
+    await validateAudioReferences([...current,...urls],rules,signal)
+    return urls
+  }
+  const uploadAudioNode = async (nodeId:string,file:File) => {
+    const origin={projectId:activeProjectId,canvasId:activeCanvasId}
+    try {
+      if(!await audioMime(file))throw new Error('无法识别音频内容，请选择有效的 MP3、WAV、M4A 或常见音频文件。')
+      if(file.size>40*1024*1024)throw new Error('本地音频不能超过 40 MB；作为参考时还会按模型限制校验。')
+      const mediaId=`audio-${crypto.randomUUID()}`
+      await saveHistoryMedia({id:mediaId,blob:file,fileName:file.name,createdAt:new Date().toISOString()})
+      await patchCanvasNodesAtOrigin(origin,current=>current.map(node=>node.id===nodeId?{...node,data:{...node.data,status:'已上传',audio:{...node.data.audio,mediaId,fileName:file.name,sourceUrl:undefined,variants:[...(node.data.audio?.variants||[]),{mediaId,fileName:file.name}]}}}:node),true)
+    }catch(error){setToastMessage(error instanceof Error?error.message:String(error))}
+  }
+  const addAudioReferences = async (nodeId:string,files:File[]) => {
+    const owner=nodes.find(node=>node.id===nodeId);if(!owner||!files.length)return
+    const origin={projectId:activeProjectId,canvasId:activeCanvasId},at=recreationAbsolutePosition(nodes,owner)
+    try {
+      const selected=enabledAudioModels.find(({connection,model})=>connection.id+'::'+model.id===(owner.data.audio?.modelKey||enabledAudioModels[0]?.connection.id+'::'+enabledAudioModels[0]?.model.id))
+      const protocol=owner.data.audio?.protocol||selected?.model.audioProtocol||(selected&&!/seed-audio/.test(selected.model.id)?'speech':'seed')
+      if(protocol!=='seed')throw new Error('当前模型仅支持文字配音，不能添加参考素材；请切换支持参考的音频模型。')
+      const classify=(file:File)=>isCanvasImageFile(file)?'image':file.type.startsWith('video/')||/\.(mp4|mov|webm)$/i.test(file.name)?'video':'audio'
+      const connected=edges.filter(edge=>edge.target===nodeId&&edge.data?.referenceSelected!==false).flatMap(edge=>nodes.filter(node=>node.id===edge.source))
+      const counts={image:connected.filter(n=>['image','upload'].includes(n.data.kind)).length,video:connected.filter(n=>n.data.kind==='video').length,audio:connected.filter(n=>n.data.kind==='audio').length}
+      for(const kind of ['image','video','audio'] as const)counts[kind]+=(owner.data.audio?.[kind==='image'?'imageLinks':kind==='video'?'videoLinks':'audioLinks']||'').split(/\r?\n/).filter(v=>v.trim()).length+files.filter(file=>classify(file)===kind).length
+      for(const [kind,limit,label] of [['image',1,'图片'],['video',1,'视频'],['audio',6,'音频']] as const)if(counts[kind]>limit)throw new Error('参考'+label+'共 '+counts[kind]+' 个，当前音频模型最多 '+limit+' 个，请减少素材。')
+      if(counts.image&&(counts.video||counts.audio))throw new Error('参考图片需要单独使用；视频可以搭配音频。请先移除冲突的参考素材。')
+      for(const file of files){
+        const kind=classify(file),type=kind==='audio'?await audioMime(file):kind==='video'&&!file.type?(/\.mov$/i.test(file.name)?'video/quicktime':'video/mp4'):file.type
+        if(kind==='audio'&&!type)throw new Error('“'+file.name+'”不是有效音频，请使用 MP3 或 WAV。')
+        const metadata=await readReferenceMediaMetadata(kind,'',file,AbortSignal.timeout(15000))
+        const limits=kind==='audio'?{maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],seconds:[2,30] as const}:kind==='video'?{maxMB:200,types:['video/mp4','video/quicktime'],seconds:[4,360] as const}:{maxMB:10}
+        const issue=referenceMediaIssue({...metadata,type,bytes:file.size},limits)
+        if(issue)throw new Error('“'+file.name+'”：'+issue+'。请调整素材后重试。')
+      }
+      const added:CanvasNode[]=[],links:Edge[]=[]
+      for(const [index,file]of files.entries()){
+        const kind=isCanvasImageFile(file)?'upload':file.type.startsWith('video/')||/\.(mp4|mov|webm)$/i.test(file.name)?'video':'audio'
+        const id='audio-reference-'+crypto.randomUUID(),mediaId='reference-media-'+crypto.randomUUID()
+        if(kind==='audio'&&!await audioMime(file))throw new Error('无法识别“'+file.name+'”的音频格式，请使用 MP3、WAV 或受支持的音频。')
+        if(file.size>(kind==='audio'?40:200)*1024*1024)throw new Error('“'+file.name+'”过大，请压缩后再上传；提交时还会校验当前模型限制。')
+        await saveHistoryMedia({id:mediaId,blob:file,fileName:file.name,createdAt:new Date().toISOString()})
+        const image=kind==='upload'?await readReferenceImage(file):undefined
+        added.push({id,type:'disy',position:{x:at.x-460,y:at.y+index*280},style:kind==='upload'?getImageGenerationNodeSize('1:1'):getVideoNodeSize('16:9'),data:{kind,title:file.name,body:'',status:'已上传',fileName:file.name,...(kind==='audio'?{audio:{mediaId,fileName:file.name,layoutVersion:2}}:kind==='video'?{videoMediaId:mediaId,videoSource:'local-upload' as const}:{imageMediaId:image?.mediaId||mediaId,imageUrl:image?.url})}})
+        links.push({id:id+'-'+nodeId,source:id,target:nodeId,type:'luminous',data:{referenceSelected:true}})
+      }
+      await appendCanvasGraphAtOrigin(origin,added,links)
+      setToastMessage('参考素材已保存并连线；生成前会按模型校验数量和规格')
+    }catch(error){setToastMessage(error instanceof Error?error.message:String(error))}
+  }
+  const runAudioNode = async (nodeId:string,fresh=false) => {
+    const node=nodes.find(node=>node.id===nodeId&&node.data.kind==='audio');if(!node)return
+    const origin={projectId:activeProjectId,canvasId:activeCanvasId},audio=node.data.audio||{}
+    const controller=beginGenerationTask(nodeId);if(!controller)return
+    const patch=(value:Partial<AudioNodeState>,status?:string)=>patchCanvasNodesAtOrigin(origin,current=>current.map(item=>item.id===nodeId?{...item,data:{...item.data,...(status?{status}:{}),audio:{...item.data.audio,...value}}}:item),Boolean(value.task||value.mediaId||value.error))
+    try {
+      let task=!fresh&&audio.task?.submitted&&audio.task.state!=='ready'?audio.task:undefined
+      if(!task){
+        const selected=enabledAudioModels.find(({connection,model})=>`${connection.id}::${model.id}`===(audio.modelKey||`${enabledAudioModels[0]?.connection.id}::${enabledAudioModels[0]?.model.id}`))
+        if(!selected)throw new Error('请先连接音频 API 并选择可用模型。')
+        const settings={...selected.connection,model:selected.model.id},protocol:AudioProtocol=audio.protocol||selected.model.audioProtocol||(/seed-audio/i.test(selected.model.id)?'seed':apiProviderForBase(selected.connection.baseUrl)?.id==='minimax'?'minimax':'speech')
+        if((protocol==='speech'||protocol==='minimax')&&audio.useCase&&audio.useCase!=='narration')throw new Error('当前接口用于文字配音。音乐、音效或音色设计请切换支持这些用途的音频模型，例如 Seed Audio。')
+        if(protocol==='minimax'&&!audio.voice?.trim())throw new Error('请在音频参数中填写 MiniMax 控制台的 voice_id 后再生成。')
+        const split=(value?:string)=>value?.split(/\r?\n/).map(url=>url.trim()).filter(Boolean)||[]
+        const inputs={images:split(audio.imageLinks),videos:split(audio.videoLinks),audios:split(audio.audioLinks)}
+        const upstream=edges.filter(edge=>edge.target===nodeId&&edge.data?.referenceSelected!==false).flatMap(edge=>nodes.filter(item=>item.id===edge.source)).sort((a,b)=>['upload','image','video','audio','text'].indexOf(a.data.kind)-['upload','image','video','audio','text'].indexOf(b.data.kind))
+        const direction=audio.useCase==='music'?`音乐配乐，${audio.musicStyle||'自动匹配风格'}，${audio.instrumental!==false?'纯器乐、无人声':'可包含人声'}。`:audio.useCase==='effect'?'生成音效，保持声音来源真实、环境与动作匹配。':audio.useCase==='voice'?'根据以下音色描述设计声音，生成一段用于试听的语音。':`配音旁白，${audio.delivery||'自然'}表达，${audio.language||'中文'}。`
+        const narration=[...upstream.filter(item=>item.data.kind==='text').map(item=>item.data.body),node.data.body].filter(Boolean).join('\n\n')
+        let prompt=[direction,narration].join('\n\n')
+        if(!prompt.trim())throw new Error('请先描述想生成的声音或填写朗读文本。')
+        for(const item of upstream.filter(item=>item.data.kind!=='text'&&item.data.kind!=='group')){
+          const kind=item.data.kind==='video'?'videos':item.data.kind==='audio'?'audios':'images'
+          const id=kind==='videos'?item.data.videoMediaId:kind==='audios'?item.data.audio?.mediaId:item.data.imageMediaId
+          let url=publicImageSourceUrl(kind==='audios'?item.data.audio?.sourceUrl:item.data.mediaSourceUrl||(kind==='videos'?videoNodeSource(item.data):item.data.imageUrl))
+          if(!url&&id){
+            const stored=await loadHistoryMedia(id);if(!stored)throw new Error(`找不到“${getNodeDisplayTitle(item.data)}”的本地文件，请重新上传。`)
+            const hosting=resolveProviderLabel(settings.baseUrl)==='HFSY'?settings:audioHostingConnection(settings)
+            url=kind==='images'?await publishHfsyReferenceImage(hosting,stored.blob,controller.signal):kind==='videos'?await publishHfsyVideoReferenceVideo(hosting,stored.blob,controller.signal):await publishHfsyReferenceAudio(hosting,stored.blob,controller.signal)
+          }
+          if(!url)throw new Error(`“${getNodeDisplayTitle(item.data)}”缺少公网参考地址，请提供可下载的链接或使用支持本地素材上传的 API。`)
+          inputs[kind].push(url)
+        }
+        if(protocol==='seed'){
+          const issue=seedAudioIssue(inputs);if(issue)throw new Error(issue)
+          await validateAudioReferences(inputs.audios,{minSeconds:2,maxSeconds:30,maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],count:6},controller.signal)
+          for(const [index,url]of inputs.videos.entries()){const media=await readImageSourceBlob(url,controller.signal,'参考视频');const meta=await readReferenceMediaMetadata('video',url,media,controller.signal);const issue=referenceMediaIssue({...meta,bytes:media.size,type:media.type},{types:['video/mp4','video/quicktime'],seconds:[4,360],maxMB:200});if(issue)throw new Error(`视频 ${index+1}：${issue}`)}
+          for(const [index,url]of inputs.images.entries()){const media=await readImageSourceBlob(url,controller.signal);if(!await imageMimeFromBytes(media))throw new Error(`图片 ${index+1} 内容不是有效图片，请换用 PNG、JPG 或 WebP。`);if(media.size>10*1024*1024)throw new Error(`图片 ${index+1} 超过 10 MB，请压缩后重试。`)}
+          const count=inputs.images.length+inputs.videos.length+inputs.audios.length
+          if(count&&!/@\d/.test(prompt))prompt+=`\n按顺序参考 ${Array.from({length:count},(_,i)=>'@'+(i+1)).join('、')}。参考类型顺序为图片、视频、音频。`
+        }else if(inputs.images.length||inputs.videos.length||inputs.audios.length)throw new Error('当前语音协议只接受朗读文本；需要参考素材请切换 Seed Audio 任务接口。')
+        task={kind:'audio',modelKey:`${selected.connection.id}::${selected.model.id}`,baseUrl:settings.baseUrl,idempotencyKey:crypto.randomUUID(),protocol,body:protocol==='seed'?{model:selected.model.id,prompt,...Object.fromEntries(Object.entries(inputs).filter(([,urls])=>urls.length))}:protocol==='minimax'?{model:selected.model.id,text:narration,stream:false,output_format:'hex',voice_setting:{voice_id:audio.voice},audio_setting:{format:'mp3'}}:protocol==='speech'?{model:selected.model.id,input:narration,voice:audio.voice||'alloy',response_format:'mp3'}:{model:selected.model.id,prompt}}
+        await patch({task,error:undefined},'正在生成音频')
+      }
+      const result=await runMediaTask(mediaTaskConnection(task),task,controller.signal,value=>patch({task:value,error:value.error}),value=>{void patch({progress:value},value===100?'正在保存音频':'正在生成音频')})
+      const detectedVideo=await videoMimeFromBytes(result.blob),detectedAudio=await audioMime(result.blob)
+      if(!detectedVideo&&!detectedAudio)throw new Error('服务商返回的文件不是可识别的音频或配音视频，原任务已保留，可继续取回。')
+      const mediaId=`audio-${crypto.randomUUID()}`,isVideo=Boolean(detectedVideo),extension=isVideo?'mp4':result.blob.type.includes('wav')?'wav':result.blob.type.includes('ogg')?'ogg':'mp3',fileName=`${node.data.title||'音频'}-${Date.now()}.${extension}`
+      await saveHistoryMedia({id:mediaId,blob:result.blob,fileName,createdAt:new Date().toISOString()})
+      await patchCanvasNodesAtOrigin(origin,current=>current.map(item=>item.id===nodeId?{...item,data:{...item.data,status:'已完成',audio:{...item.data.audio,task:{...result.task,state:'ready',error:undefined},mediaId,sourceUrl:result.sourceUrl,fileName,progress:100,error:undefined,variants:[...(item.data.audio?.variants||[]),{mediaId,fileName,sourceUrl:result.sourceUrl}]}}}:item),true)
+      if(isVideo){const id=`dubbed-${crypto.randomUUID()}`;await appendCanvasGraphAtOrigin(origin,{id,type:'disy',position:{x:node.position.x+500,y:node.position.y},style:getVideoNodeSize('16:9'),data:{kind:'video',title:'配音视频',body:node.data.body,videoMediaId:mediaId,mediaSourceUrl:result.sourceUrl,fileName,status:'已完成',videoSource:'generated'}},{id:`${nodeId}-${id}`,source:nodeId,target:id,type:'luminous'})}
+      setToastMessage(isVideo?'配音视频已连线保存到画布':'音频已保存，可播放、下载或选择历史版本')
+    }catch(error){const message=error instanceof Error?error.message:String(error);await patch({error:message},controller.signal.aborted?'等待已停止':'音频待处理');setToastMessage(message)}finally{finishGenerationTask(nodeId)}
+  }
+
+  const runUpscale = async (sourceId:string,modelKey:string,resolution:'720p'|'1080p'|'4k',resumeId?:string) => {
+    const source=nodes.find(node=>node.id===sourceId);if(!source)return
+    const origin={projectId:activeProjectId,canvasId:activeCanvasId},id=resumeId||`upscale-${crypto.randomUUID()}`,controller=beginGenerationTask(id);if(!controller)return
+    let task=resumeId?nodes.find(node=>node.id===resumeId)?.data.upscaleTask:undefined
+    const patch=(value:Partial<CanvasNode['data']>)=>patchCanvasNodesAtOrigin(origin,current=>current.map(node=>node.id===id?{...node,data:{...node.data,...value}}:node),Boolean(value.upscaleTask||value.videoMediaId||value.generationError))
+    try {
+      if(!task){
+        const [connectionId,...modelParts]=modelKey.split('::'),connection=apiSettings.connections.find(item=>item.id===connectionId&&isConnectionUsable(item)),model=modelParts.join('::')
+        if(!connection?.apiKey)throw new Error('请先连接视频超分 API。')
+        const stored=source.data.videoMediaId?await loadHistoryMedia(source.data.videoMediaId):undefined
+        const media=stored||await readVideoNodeResult(source.data,controller.signal)
+        const detected=await videoMimeFromBytes(media.blob);if(!detected||!['video/mp4','video/quicktime'].includes(detected))throw new Error('视频内容不是 MP4 / MOV，请转换格式后再超分。')
+        const seconds=await withRecreationVideo(media.blob,controller.signal,async video=>video.duration)
+        const issue=upscaleInputIssue(media.blob,seconds,resolution,source.data.fileName);if(issue)throw new Error(issue)
+        let url=publicImageSourceUrl(source.data.mediaSourceUrl||videoNodeSource(source.data))
+        if(!url&&resolveProviderLabel(connection.baseUrl)==='HFSY')url=await publishHfsyVideoReferenceVideo(connection,media.blob,controller.signal)
+        if(!url)throw new Error('你的超分 API 需要公网原视频链接，请提供可下载的视频来源或使用支持本地上传的连接。')
+        task={kind:'upscale',modelKey,baseUrl:connection.baseUrl,idempotencyKey:crypto.randomUUID(),body:{model,video_url:url,resolution}}
+        await appendCanvasGraphAtOrigin(origin,{id,type:'disy',position:{x:recreationAbsolutePosition(nodes,source).x+540,y:recreationAbsolutePosition(nodes,source).y},style:getVideoNodeSize(source.data.videoAspectRatio||'16:9'),data:{kind:'video',title:`视频超分 · ${resolution.toUpperCase()}`,body:source.data.body,upscaleTask:task,videoResolution:resolution,status:'正在视频超分',videoModelConnectionId:connection.id,videoModelId:model,videoModelName:model}},{id:`${sourceId}-${id}`,source:sourceId,target:id,type:'luminous'})
+      }
+      const result=await runMediaTask(mediaTaskConnection(task),task,controller.signal,value=>patch({upscaleTask:value,videoTaskId:value.taskId,videoUrl:value.sourceUrl,generationError:value.error}),value=>{void patch({videoProgress:value,status:value===100?'正在保存超分视频':'正在视频超分'})})
+      if(!await videoMimeFromBytes(result.blob))throw new Error('超分结果不是可识别的视频文件，原任务已保留，请继续取回。')
+      const mediaId=`upscale-media-${crypto.randomUUID()}`,fileName=`disy-upscale-${resolution}.mp4`
+      await saveHistoryMedia({id:mediaId,blob:result.blob,fileName,createdAt:new Date().toISOString()})
+      await patch({upscaleTask:{...result.task,state:'ready',error:undefined},videoMediaId:mediaId,videoUrl:undefined,mediaSourceUrl:result.sourceUrl,fileName,status:'已完成',videoProgress:100,generationError:undefined,videoSource:'generated'})
+      setToastMessage('视频超分已完成，原视频与超分结果均保留在画布')
+    }catch(error){const message=error instanceof Error?error.message:String(error);await patch({status:'超分待恢复',generationError:message});setToastMessage(message)}finally{finishGenerationTask(id)}
+  }
 
   const optimizeNodePrompt = useCallback(async (nodeId: string, textModelKey?: string) => {
     const node = nodes.find((item) => item.id === nodeId)
-    if (!node || !['text', 'image', 'video'].includes(node.data.kind)) return
+    if (!node || !['text', 'image', 'video', 'audio'].includes(node.data.kind)) return
     const originalPrompt = node.data.promptText
     const originalBody = node.data.body
     const source = (originalPrompt ?? originalBody).trim()
@@ -10178,6 +10646,8 @@ function App() {
     setOptimizingPromptNodeIds((current) => new Set(current).add(nodeId))
     const kindGuide = node.data.kind === 'video'
       ? '视频生成提示词。强化主体动作、场景变化、镜头运动、节奏、光线与连续性，避免堆砌互相冲突的动作。'
+      : node.data.kind === 'audio'
+        ? '音频生成提示词。保留朗读原文与台词；按用途细化情绪、节奏、音色、音乐或环境声，不加入镜头画质词。'
       : node.data.kind === 'image'
         ? '图像生成提示词。强化主体、构图、环境、光线、材质、镜头与风格，同时保留用户的硬性要求。'
         : '文本生成提示词。明确任务、背景、约束、输出结构和验收标准。'
@@ -10208,40 +10678,6 @@ function App() {
       ?? selectedTextModel
       ?? enabledTextModels[0]
   })()
-
-  const optimizeWorkbenchText = useCallback(async (field: string, source: string, textModelKey?: string) => {
-    const value = source.trim()
-    if (!value) return source
-    const [connectionId, modelId] = (textModelKey || optimizeTextModelKey).split('::')
-    const textModel = enabledTextModels.find(({ connection, model }) => connection.id === connectionId && model.id === modelId)
-      ?? preferredOptimizeModel
-      ?? selectedTextModel
-      ?? enabledTextModels[0]
-    if (!textModel) {
-      setToastMessage('请先从 API 获取并启用一个文本模型')
-      setApiOpen(true)
-      return source
-    }
-    try {
-      const instruction = field === '牛牛漫画调用词结构化'
-        ? `你是牛牛漫画的主编和成稿撰稿人。用户给的是选题简报，你必须直接完成可放进漫画中的具体内容，而不是复述任务、写创作建议或告诉后续人员“应该讲什么”。保留用户语言、事实、数字和硬约束；不得编造品牌事实、实时行情、费率或会变化的精确制度数据。输入较宽泛时，主动选择清晰实用的编辑角度并拆成 2–4 个互不重复的内容区块。只输出调用词正文，不要解释，不要 Markdown 代码块。\n\n内容质量硬规则：\n1. “主要内容”必须是可直接刊登的正文成稿，明确写出事实、差异、因果、判断或结论；每个区块 60–140 个中文字符。\n2. “要点”必须是读者最终看到的具体知识点或结论，每条表达一个完整信息，不能是写作任务。每个区块 2–4 条。\n3. 禁止元话术和空泛指令，包括但不限于：“讲清楚”“介绍一下”“对比……特点”“说明……区别”“围绕……展开”“帮助读者理解”“方便快速看懂”“不要只讲概念”“可采用……表达”“呈现……场景”。\n4. 大标签必须直接表达该区块最重要的结论；小标签是简短的信息分类，不是制作说明。\n5. 画面要求只描述具体可画的场景、动作、道具、图表和镜头，不写“增强可读性”“突出重点”等抽象要求。\n6. 不确定或需要实时核实的数字不要杜撰；改写成准确、具体的原则性内容。\n\n严格格式：\n【牛牛漫画调用】\n主题 / 脚本:<明确选题>\n区块：<区块名>\n大标签：<该区块的直接结论>\n主要内容：<可直接刊登的具体正文>\n小标签：<信息分类短语>\n要点:\n- <具体知识点或结论>\n- <具体知识点或结论>\n画面要求：<具体可画画面>\n\n可重复 2–4 个区块。末尾必须包含：\n格数:自动\n切割骨架:默认\n版面风格:2D风格 或 3D风格\n画幅:9:16\n语言:跟随输入\n交付模式:素材工厂（两阶段：先确认彩色成片 → 再素材包）\n命名:<简短项目名>\n\n用户需求：\n${value}`
-        : field.startsWith('区块主要内容')
-          ? `你是漫画成稿编辑。把下面内容改写成可以直接刊登的具体正文，写清事实、差异、因果、判断或结论，不要写创作说明或写作任务。禁止使用“讲清楚、介绍、说明、围绕、帮助理解、方便看懂、不要只讲、可采用、需要呈现”等元话术。保留原有事实和硬约束；不要编造实时数据、品牌事实或未知数字。只输出一段 60–140 个中文字符的正文，不解释。\n\n原内容：\n${value}`
-          : field.startsWith('区块要点')
-            ? `你是漫画成稿编辑。把下面内容改写成读者可以直接看到的一条具体知识点或结论，必须包含实际信息，不能是“介绍、说明、对比、讲清楚、呈现”等写作任务。保留原意和事实，不编造数字。只输出一条简洁完整的要点，不加项目符号，不解释。\n\n原内容：\n${value}`
-            : `你是专业创意制片与提示词编辑。请优化微型工作台中的“${field}”。\n要求：保留原意、事实和所有硬性约束；补足必要的可执行细节，消除含糊、空话、冲突和重复；内容必须适合直接传递给后续文本、图像或视频生成节点；不要臆造品牌事实、数据或用户没有表达的核心设定；不要解释修改过程，不使用 Markdown 代码块，只输出优化后的字段内容。\n\n原内容：\n${value}`
-      const optimized = await generateRemoteText(
-        { baseUrl: textModel.connection.baseUrl, apiKey: textModel.connection.apiKey, authMode: textModel.connection.authMode, model: textModel.model.id },
-        instruction,
-      )
-      const clean = optimized.replace(/^```[^\n]*\n?|```$/g, '').trim()
-      setToastMessage(`${field}已优化`)
-      return clean || source
-    } catch (error) {
-      setToastMessage(normalizeGenerationError(error).message)
-      return source
-    }
-  }, [preferredOptimizeModel, enabledTextModels, optimizeTextModelKey, selectedTextModel])
 
   const renderPromptOptimizeControl = (nodeId: string) => {
     const loading = optimizingPromptNodeIds.has(nodeId)
@@ -10440,11 +10876,9 @@ function App() {
     const uniqueImageEntries = Array.from(new Map(imageEntries.map((entry) => [
       mode === 'frames' && (entry.id === 'video-first-frame' || entry.id === 'video-last-frame') ? entry.id : entry.mediaId || entry.url, entry,
     ])).values())
-    const modelLimits = requiresPublicImages ? hfsyVideoLimits(selected.model.id) : undefined
-    const hfsySeedance = requiresPublicImages && isHfsyNativeSeedance(selected.model.id)
     const followsFirstFrame = seedance25FollowsFirstFrame(selected.model.id, modeApi)
-    const referenceAudios = requiresPublicImages && mode !== 'text' && !followsFirstFrame && (modelLimits?.audios || hfsySeedance)
-      ? (node.data.videoReferenceAudioLinks ?? '').split(/\r?\n/).map((url) => url.trim()).filter(Boolean) : []
+    const referenceAudios = mode !== 'text' && !followsFirstFrame && videoAudioRules(selected.connection.baseUrl,selected.model.id)
+      ? [...new Set([...(node.data.videoReferenceAudioLinks ?? '').split(/\r?\n/).map((url) => url.trim()).filter(Boolean),...incomingVideoNodes.filter(item=>item.data.kind==='audio'&&(item.data.audio?.mediaId||item.data.audio?.sourceUrl)).map(item=>item.data.audio?.sourceUrl||`local-audio:${item.id}`)])] : []
     const editing = videoEditingCapabilities(selected.connection.baseUrl, selected.model.id)
     const imageLimit = mode === 'edit' ? editing.maxImages : mode === 'image' ? 1 : mode === 'frames' ? 2 : mode === 'reference' || mode === 'omni' ? rules.images ?? Infinity : 0
     const selectedImageEntries = uniqueImageEntries.slice(0, imageLimit)
@@ -10464,7 +10898,7 @@ function App() {
       text: item.data.body,
     })))
     const cleanedPrompt = ignoredIncomingMentions.reduce((value, mention) => value.replaceAll(mention, ''), expandedText.prompt).replace(/[ \t]{2,}/g, ' ').trim()
-    const prompt = [cleanedPrompt, expandedText.guide].filter(Boolean).join('\n\n')
+
     const selectedIncomingVideoNodes = incomingVideoNodes.filter((item) => {
       if (item.data.kind !== 'video' || !(item.data.videoUrl || item.data.videoMediaId) || mode !== 'omni' && mode !== 'edit') return false
       const edge = edges.find((candidate) => candidate.source === item.id && candidate.target === node.id)
@@ -10478,6 +10912,7 @@ function App() {
     candidates.sort((left, right) => (persistedOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (persistedOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER))
     const selectedVideoEntries = [...new Map(candidates.map((entry) => [entry.mediaId || entry.url, entry])).values()]
     const videoReferenceCount = selectedVideoEntries.length
+    const prompt = [cleanedPrompt, expandedText.guide, assetGuideForReferences([...selectedIncomingTextNodes.map(node => ({ nodeId: node.id })), ...selectedImageEntries.map((entry,index) => ({ mediaId: entry.mediaId, url: entry.url, name: `参考图 ${index + 1}` })), ...selectedVideoEntries.map((entry,index) => ({ mediaId: entry.mediaId, url: entry.url, name: `参考视频 ${index + 1}` }))]), directorPrompt(inheritDirectorSettings(node.data), 'video')].filter(Boolean).join('\n\n')
     const inheritsRatio = agentVideoFollowsFirstFrame(selected.connection.baseUrl, selected.model.id, mode)
     const imageFit = mode === 'edit' || node.data.videoReferenceAutoFit === false ? undefined : videoReferenceImagePolicy(
       inheritsRatio ? node.data.videoReferenceFitRatio ?? node.data.videoAspectRatio : node.data.videoAspectRatio ?? '16:9',
@@ -10491,7 +10926,7 @@ function App() {
     const modeLimits = videoModeLimits(selected.connection.baseUrl, selected.model.id, modeApi, videoReferenceCount)
     const parameterIssue = videoReferenceSettingsIssue(selected.connection.baseUrl, selected.model.id, modeApi, parameters.seconds, videoReferenceCount, parameters.resolution)
       ?? (mode === 'edit' && editing.inheritsSource ? undefined : (
-      (!inheritsRatio && !capabilities.ratios.includes(parameters.aspectRatio) ? '请选择当前模型支持的画幅' : undefined)
+      (!inheritsRatio && !capabilities.ratios.includes(parameters.aspectRatio) ? `当前连接的 ${selected.model.name} 不支持 ${parameters.aspectRatio}，请选择 ${capabilities.ratios.join('、')}；视频尚未提交` : undefined)
       ?? (!capabilities.resolutions.includes(parameters.resolution) ? '请选择当前模型支持的清晰度' : undefined)
       ?? (capabilities.durations && !capabilities.durations.includes(parameters.seconds) ? '请选择当前模型支持的时长' : undefined)
       ?? (parameters.seconds < (capabilities.minDuration ?? 1) || parameters.seconds > (capabilities.maxDuration ?? 15) ? '当前时长超出模型范围' : undefined)))
@@ -10518,7 +10953,7 @@ function App() {
 
     const preflight: ReferencePreflight = {
       kind: 'video', model: selected.model.id, base: selected.connection.baseUrl,
-      imageFit,
+      outputSeconds:parameters.seconds, imageFit,
       issue: parameterIssue ?? issue,
       entries: [
         ...selectedImageEntries.map((entry): ReferenceMedia => ({
@@ -10533,7 +10968,7 @@ function App() {
     }
     return {
       rawPrompt, prompt, mode, modeApi, followsFirstFrame, requiresPublicImages, requiresPublicVideos, videoImageSource, publicImageEntrySource,
-      publicVideoEntrySource, selectedImageEntries, imageReferences, referenceAudios,
+      publicVideoEntrySource, selectedImageEntries, imageReferences, referenceAudios, textReferences: selectedIncomingTextNodes,
       selectedVideoEntries, preflight, parameters, modeLimits, parameterIssue, imageFit,
     }
   }, [nodes, edges, generationHistory, stylePresets])
@@ -10550,6 +10985,7 @@ function App() {
   const generateVideoNode = useCallback(async (nodeId: string) => {
     const node = nodes.find((item) => item.id === nodeId && item.data.kind === 'video')
     if (!node) return
+    if (nodes.some(board => board.data.storyboard?.shots.some(shot => shot.nodeId === nodeId && shot.locked))) { setToastMessage('此镜头已锁定，请在分镜序列中解锁后再生成'); return }
     if (generationTaskControllersRef.current.has(`video-recover:${nodeId}`)) {
       setToastMessage('正在取回视频，请稍后再生成')
       return
@@ -10579,7 +11015,7 @@ function App() {
     const {
       rawPrompt, prompt, mode, modeApi, requiresPublicImages, requiresPublicVideos, videoImageSource, publicImageEntrySource,
       publicVideoEntrySource, selectedImageEntries, imageReferences, referenceAudios,
-      selectedVideoEntries, preflight, parameters, imageFit,
+      selectedVideoEntries, preflight, parameters, textReferences,
     } = prepareVideoNode(node, selected)
     if (!rawPrompt || !prompt) {
       setToastMessage('请先描述视频主体动作与镜头运动')
@@ -10589,6 +11025,9 @@ function App() {
     if (!controller) return
     let preflightIssue: string | undefined
     try {
+      for(const [index,url]of referenceAudios.entries())if(url.startsWith('local-audio:')){const audioNode=nodes.find(item=>item.id===url.slice('local-audio:'.length));const media=audioNode?.data.audio?.mediaId?await loadHistoryMedia(audioNode.data.audio.mediaId):undefined;if(!media)throw new Error('连线音频的本地文件丢失，请重新上传。');referenceAudios[index]=await publishHfsyReferenceAudio(audioHostingConnection(selected.connection),media.blob,controller.signal)}
+      const audioRules=videoAudioRules(selected.connection.baseUrl,selected.model.id)
+      if(referenceAudios.length&&audioRules)await validateAudioReferences(referenceAudios,audioRules,controller.signal)
       const cached = videoPreflight.result
       preflightIssue = cached?.key === JSON.stringify(preflight) ? cached.issue : await checkGenerationReferences(preflight, controller.signal)
     } catch (error) {
@@ -10677,6 +11116,8 @@ function App() {
       const generateCount = node.data.videoGenerateCount ?? 1
       for (let index = 0; index < generateCount; index += 1) {
         const attemptId = crypto.randomUUID()
+        const attemptSubmittedAt = new Date().toISOString()
+        await patchVideo(() => ({ videoTaskSubmittedAt: attemptSubmittedAt }), true)
         const result = await generateRemoteVideo({ baseUrl: selected.connection.baseUrl, apiKey: selected.connection.apiKey, authMode: selected.connection.authMode, model: selected.model.id }, {
           prompt,
           seconds,
@@ -10699,9 +11140,9 @@ function App() {
             projectId: origin.projectId, canvasId: origin.canvasId, nodeId, referenceInputs, requestAttemptId: attemptId,
           }),
           onTaskId: (taskId) => {
-            const accepted = { id: attemptId, taskId, binding: videoResultBinding }
+            const accepted = { id: attemptId, taskId, binding: videoResultBinding, submittedAt: attemptSubmittedAt }
             pending = accepted
-            queueVideoPatch((data) => ({ pendingVideoResults: [...(data.pendingVideoResults ?? []).filter(({ id }) => id !== attemptId), accepted] }), true)
+            queueVideoPatch((data) => ({videoTaskSubmittedAt:accepted.submittedAt,pendingVideoResults: [...(data.pendingVideoResults ?? []).filter(({ id }) => id !== attemptId), accepted] }), true)
           },
           onResultUrl: (sourceUrl, taskId) => {
             pending = { id: attemptId, taskId, sourceUrl, binding: videoResultBinding }
@@ -10724,9 +11165,19 @@ function App() {
           await triggerBlobDownload(result.blob, fileName).catch(() => undefined)
           throw new GenerationRequestError('platform', '视频已生成但本地归档失败', error instanceof Error ? error.message : '本地存储不可用', { requestId: result.taskId, resultUrls: result.sourceUrl ? [result.sourceUrl] : undefined })
         }
-        const variant: VideoVariant = { id: `video-variant-${attemptId}`, mediaId, fileName, createdAt, taskId: result.taskId, sourceUrl: result.sourceUrl, binding: videoResultBinding }
+        const receipt = creationRequest({ kind: 'video', prompt: rawPrompt, resolvedPrompt: prompt,
+          model: { connectionId: selected.connection.id, connectionName: selected.connection.name, id: selected.model.id, name: selected.model.name },
+          origin: { ...origin, nodeId, versionId: node.data.activeVideoVariantId },
+          parameters: { aspectRatio: ratio, resolution, seconds, mode, generateAudio: node.data.videoGenerateAudio !== false, directorSettings: serializeDirectorSettings(inheritDirectorSettings(node.data)) },
+          references: [...(mode === 'text' ? [] : selectedImageEntries).map((entry, index) => ({ kind: 'image' as const, name: `参考图 ${index + 1}`, url: entry.url, mediaId: entry.mediaId, purpose: mode === 'frames' ? (index === 0 ? 'first-frame' : 'last-frame') : mode === 'image' ? 'first-frame' : 'reference' })),
+            ...selectedVideoEntries.map((entry, index) => ({ kind: 'video' as const, name: `参考视频 ${index + 1}`, url: entry.url, mediaId: entry.mediaId })),
+            ...textReferences.map(item => ({ kind: 'text' as const, name: getConnectedReferenceLabel(item), text: item.data.body, nodeId: item.id, url: item.data.documentSource?.url })),
+            ...referenceAudios.map((url, index) => ({ kind: 'audio' as const, name: `参考音频 ${index + 1}`, url }))],
+        })
+        const variant: VideoVariant = { id: `video-variant-${attemptId}`, mediaId, fileName, createdAt, taskId: result.taskId, sourceUrl: result.sourceUrl, binding: videoResultBinding, request: receipt }
         await patchVideo((data) => ({
           ...appendVideoVariant(data, variant),
+          creationRequest: data.videoMediaId || data.videoUrl ? data.creationRequest : receipt,
           pendingVideoResults: data.pendingVideoResults?.filter(({ id }) => id !== attemptId),
         })).catch((error: unknown) => {
           throw new GenerationRequestError('platform', '视频已生成但画布保存失败', error instanceof Error ? error.message : '本地存储不可用', { requestId: result.taskId, resultUrls: result.sourceUrl ? [result.sourceUrl] : undefined })
@@ -11074,6 +11525,7 @@ function App() {
 
   const generateFromActiveTextNode = async (overrides?: { prompt?: string }) => {
     if (!activeTextNode) return
+    if (!overrides && activeTextNode.data.comparisonEnabled) { await startCreationComparison(activeTextNode.id, activeTextNode.data.comparisonModelKeys ?? []); return }
     const taskKey = `text:${activeTextNode.id}`
     if (generationTaskControllersRef.current.has(taskKey)) {
       setToastMessage('这个文本节点已经在生成中')
@@ -11108,7 +11560,7 @@ function App() {
         url: reference.url!,
       })))
       : ''
-    const prompt = [promptText, textReferenceGuide, videoReferenceGuide, imageReferenceGuide, projectPromptSuffix.trim()].filter(Boolean).join('\n\n')
+    const prompt = [promptText, textReferenceGuide, videoReferenceGuide, imageReferenceGuide, referenceBriefGuide(selectedTextNodeReferences), projectPromptSuffix.trim()].filter(Boolean).join('\n\n')
     if (!prompt) {
       setToastMessage('请先输入文本提示词')
       return
@@ -11140,6 +11592,14 @@ function App() {
       }))
       const videoFrames = (await Promise.all(selectedVideoReferences.map((reference) => captureVideoReferenceFrames(reference, controller.signal)))).flat()
       const referenceImages = [...visualImages, ...videoFrames]
+      const pendingReceipt = creationRequest({ kind: 'text', prompt: rawPromptText, resolvedPrompt: prompt,
+        model: { connectionId: selectedTextModel.connection.id, connectionName: selectedTextModel.connection.name, id: selectedTextModel.model.id, name: selectedTextModel.model.name },
+        origin: { ...textGenerationOrigin, nodeId: textGenerationNodeId, versionId: activeTextNode.data.activeTextVersionId }, parameters: { count: 1 },
+        references: [...selectedTextReferences.map(reference => ({ kind: 'text' as const, name: reference.name, text: reference.text, nodeId: reference.sourceNodeId, url: nodes.find(node => node.id === reference.sourceNodeId)?.data.documentSource?.url })),
+          ...selectedVisualReferences.map(reference => ({ kind: 'image' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId })),
+          ...selectedVideoReferences.map(reference => ({ kind: 'video' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId }))],
+      })
+      await patchCanvasNodesAtOrigin(textGenerationOrigin, current => current.map(node => node.id === textGenerationNodeId ? { ...node, data: { ...node.data, pendingCreationRequest: pendingReceipt } } : node), true)
       let actualTextModel = selectedTextModel
       requestStarted = true
       const output = await generateRemoteText({
@@ -11160,8 +11620,15 @@ function App() {
         }),
       })
       modelCompleted = true
+      const receipt = creationRequest({ kind: 'text', prompt: rawPromptText, resolvedPrompt: prompt,
+        model: { connectionId: actualTextModel.connection.id, connectionName: actualTextModel.connection.name, id: actualTextModel.model.id, name: actualTextModel.model.name },
+        origin: { ...textGenerationOrigin, nodeId: textGenerationNodeId, versionId: activeTextNode.data.activeTextVersionId }, parameters: { count: 1 },
+        references: [...selectedTextReferences.map(reference => ({ kind: 'text' as const, name: reference.name, text: reference.text })),
+          ...selectedVisualReferences.map(reference => ({ kind: 'image' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId })),
+          ...selectedVideoReferences.map(reference => ({ kind: 'video' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId }))],
+      })
       await patchCanvasNodesAtOrigin(textGenerationOrigin, (current) => current.map((node) => node.id === textGenerationNodeId
-        ? { ...node, data: { ...node.data, body: output, status: formatModelDisplayName(actualTextModel.model.name) } }
+        ? { ...node, data: { ...node.data, ...appendTextVersion(node.data, output, receipt), creationRequest: receipt, pendingCreationRequest: undefined, status: formatModelDisplayName(actualTextModel.model.name) } }
         : node))
       setToastMessage('文本节点已更新')
     } catch (error) {
@@ -11221,7 +11688,7 @@ function App() {
     return {
       kind: 'image', model, base, issue,
       entries: references.map((entry, index) => ({
-        kind: 'image', url: entry.url, mediaId: entry.mediaId, publicUrl: model.toLowerCase() === 'seedream-5.5' || sources.every(Boolean) ? sources[index] : undefined,
+        kind: 'image', url: entry.url, mediaId: entry.mediaId, publicUrl: isHfsySeedream55Model(base, model) || sources.every(Boolean) ? sources[index] : undefined,
       })),
     }
   }
@@ -11231,6 +11698,7 @@ function App() {
 
   const generateFromActiveImageNode = async (overrides?: ImageGenerationOverrides) => {
     if (!activeGenerationNode) return
+    if (!overrides && activeGenerationNode.data.comparisonEnabled) { await startCreationComparison(activeGenerationNode.id, activeGenerationNode.data.comparisonModelKeys ?? []); return }
     const generationNodeId = activeGenerationNode.id
     const taskKey = `image:${generationNodeId}`
     if (generationTaskControllersRef.current.has(taskKey)) {
@@ -11278,7 +11746,7 @@ function App() {
     const textReferenceGuide = selectedGenerationTextReferences.filter((reference) => reference.text?.trim()).length
       ? `参考文本：\n${selectedGenerationTextReferences.filter((reference) => reference.text?.trim()).map((reference) => `@${reference.name}\n${reference.text}`).join('\n\n')}`
       : ''
-    const prompt = [promptText, textReferenceGuide, mentionGuide, projectPromptSuffix.trim()].filter(Boolean).join('\n\n')
+    const prompt = [promptText, textReferenceGuide, mentionGuide, referenceBriefGuide([...selectedGenerationTextReferences, ...selectedAvailableImageReferences]), activeGenerationNode.data.useCurrentImageAsReference && assetBriefGuide(assetBriefForNode(activeGenerationNode)), projectPromptSuffix.trim(), directorPrompt(inheritDirectorSettings(activeGenerationNode.data), 'image')].filter(Boolean).join('\n\n')
     if (!activeNodeImageModel.connection.apiKey) {
       setToastMessage('当前连接缺少 API Key，请重新填写')
       setEditingConnectionId(activeNodeImageModel.connection.id)
@@ -11311,7 +11779,7 @@ function App() {
     try {
       const hfsyImage = Boolean(activeImageCapabilities && resolveProviderLabel(activeNodeImageModel.connection.baseUrl) === 'HFSY')
       const publicSources = hfsyImage ? orderedImageReferences.map((reference) => archivedPublicImageSource(reference, generationHistory, nodes)) : undefined
-      const seedream55 = hfsyImage && activeNodeImageModel.model.id.toLowerCase() === 'seedream-5.5'
+      const seedream55 = isHfsySeedream55Model(activeNodeImageModel.connection.baseUrl, activeNodeImageModel.model.id)
       const referenceImages = publicSources?.every((url): url is string => Boolean(url)) ? publicSources : await Promise.all(orderedImageReferences.map(async (reference, index) => {
         if (seedream55) {
           const media = reference.mediaId ? await loadHistoryMedia(reference.mediaId) : undefined
@@ -11340,6 +11808,7 @@ function App() {
           await saveHistoryMedia({ id: mediaId, blob, fileName: reference.name, createdAt: new Date().toISOString() })
           const localUrl = URL.createObjectURL(blob)
           historyMediaObjectUrlsRef.current.set(mediaId, localUrl)
+          reference.mediaId = mediaId
           await patchCanvasNodesAtOrigin(generationOrigin, (current) => current.map((node) => {
             if (node.data.imageUrl !== reference.url) return node
             return { ...node, data: { ...node.data, imageUrl: localUrl, imageMediaId: mediaId,
@@ -11365,6 +11834,14 @@ function App() {
         ? await prepareMaskedImageEdit(await readImageSourceBlob(referenceImages[0], controller.signal, '局部修改原图'), editPoints)
         : undefined
       if (maskedEdit) editSourceUrl = URL.createObjectURL(maskedEdit.original)
+      const receipt = creationRequest({ kind: 'image', prompt: sourcePrompt, resolvedPrompt: prompt,
+        model: { connectionId: activeNodeImageModel.connection.id, connectionName: activeNodeImageModel.connection.name, id: activeNodeImageModel.model.id, name: activeNodeImageModel.model.name },
+        origin: { ...generationOrigin, nodeId: generationNodeId, versionId: activeGenerationNode.data.activeImageVariantId },
+        parameters: { ...requestOptions, count: requestedCount, directorSettings: serializeDirectorSettings(inheritDirectorSettings(activeGenerationNode.data)) },
+        references: [...orderedImageReferences.map(reference => ({ kind: 'image' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId })),
+          ...selectedGenerationTextReferences.filter(reference => reference.text?.trim()).map(reference => ({ kind: 'text' as const, name: reference.name, text: reference.text }))],
+      })
+      await patchCanvasNodesAtOrigin(generationOrigin, current => current.map(node => node.id === generationNodeId ? { ...node, data: { ...node.data, pendingCreationRequest: receipt, imageTaskId: undefined } } : node), true)
       const images: Awaited<ReturnType<typeof generateRemoteImages>> = []
       let stoppedError: unknown = null
       // A requested 2×/3×/4× batch is intentionally billed as up to that many
@@ -11415,6 +11892,7 @@ function App() {
       const stamp = Date.now()
       const createdAt = new Date().toISOString()
       const providerVariants: ImageVariant[] = images.map((image, index) => ({
+        request: receipt,
         id: `variant-${stamp}-${index}`,
         url: image.url,
         fileName: imageFileName(`disy-${stamp}-${index + 1}`, image.url),
@@ -11449,6 +11927,7 @@ function App() {
             ? [{
                 id: `variant-original-${node.id}`,
                 url: node.data.imageUrl,
+                mediaId: node.data.imageMediaId,
                 fileName: node.data.fileName || 'disy-image.png',
                 createdAt,
                 revisedPrompt: node.data.body,
@@ -11459,6 +11938,8 @@ function App() {
           data: {
             ...node.data,
             imageUrl: primaryVariant.url,
+            creationRequest: receipt,
+            pendingCreationRequest: undefined,
             imageMediaId: primaryVariant.mediaId,
             fileName: primaryVariant.fileName,
             imageVariants: [...previousVariants, ...newVariants],
@@ -11743,6 +12224,14 @@ function App() {
   }
 
   const sendAgentMessage = async (content: string, invocationText = content, messageReferences = agentReferences, videoGenerationMode?: 'text' | 'image' | 'frames' | 'reference' | 'omni', useSkill = false, retryTurn?: { user: AgentMessage; failureId: string }, legacyStoryboardPlanId?: string, turnOptions?: AgentTurnOptions, replay?: { history: AgentMessage[]; sessionId: string }) => {
+    if (!replay && !retryTurn && useSkill && agentSkillSelections[agentConversationId]?.skill && isVideoRecreationSkill(agentSkillSelections[agentConversationId].skill)) {
+      await openVideoRecreation(undefined, content, messageReferences)
+      return
+    }
+    if (!replay && !retryTurn && requestsVideoRecreation(invocationText)) {
+      openSkillConversation(VIDEO_RECREATION_SKILL, content, messageReferences)
+      return
+    }
     const history = replay?.history ?? (retryTurn ? agentMessages.slice(0, -2) : agentMessages)
     const chosenDirection = resolveAgentDirectionChoice(history, turnOptions?.directionChoice)
     if (turnOptions?.directionChoice && !chosenDirection) { setToastMessage('这份方向已不是当前对话的待选项，请按最新回复继续。'); return }
@@ -12239,7 +12728,7 @@ function App() {
             : mode === 'image' && (imageReferenceCount !== 1 || videoReferenceCount) ? '图生视频需要一张首帧图。请告诉我用哪张图，或补充一张。'
             : mode === 'frames' && (frameBindings.references.length !== 2 || videoReferenceCount) ? frameBindings.issue ?? '请提供两张图，并说明哪张是首帧、哪张是尾帧。'
             : mode === 'reference' && (!imageReferenceCount || imageReferenceCount > (rules.images ?? Infinity) || videoReferenceCount) ? '当前图片参考模式无法使用这组素材。'
-            : (mode === 'omni' || mode === 'edit') && (!imageReferenceCount && !videoReferenceCount || videoReferenceCount > (rules.videos ?? Infinity) || imageReferenceCount > (rules.images ?? Infinity) || rules.exclusiveVideo && videoReferenceCount && imageReferenceCount) ? '当前模型无法在全能参考模式使用这组图片或视频。'
+            : (mode === 'omni' || mode === 'edit') && (!imageReferenceCount && !videoReferenceCount && !turnOptions?.generation?.referenceAudioLinks?.trim() || videoReferenceCount > (rules.videos ?? Infinity) || imageReferenceCount > (rules.images ?? Infinity) || rules.exclusiveVideo && videoReferenceCount && imageReferenceCount) ? '当前模型无法在全能参考模式使用这组图片或视频。'
             : rules.minImages && imageReferenceCount < rules.minImages ? `当前模型至少需要 ${rules.minImages} 张参考图。` : undefined
           // Explicit Agent frame ratios are applied to temporary reference copies.
           const editIssue = mode !== 'edit' ? undefined : !editing.supported ? editing.detail : videoReferenceCount !== 1 ? '视频编辑需要且只接受 1 段待编辑原视频。'
@@ -12385,6 +12874,7 @@ function App() {
             generationMode,
             firstFrameAspect: specs.firstFrameAspect,
             videoConnectionId,
+            referenceAudioLinks: turnOptions?.generation?.referenceAudioLinks,
             videoModelId,
             modelMention,
             modelLocked: Boolean(modelMention),
@@ -12794,6 +13284,7 @@ function App() {
         videoGenerateCount: Math.min(4, Math.max(1, plan.count || 1)) as 1 | 2 | 3 | 4,
         videoGenerateAudio: capabilities.defaultGenerateAudio ?? true,
         videoQuality: 'professional',
+        videoReferenceAudioLinks: plan.referenceAudioLinks,
         videoGenerationMethod: generationMode,
         videoReferenceImageUrl: generationMode === 'image' ? referenceImages[0]?.url : undefined,
         videoReferenceImageName: generationMode === 'image' ? referenceImages[0]?.name : undefined,
@@ -12976,8 +13467,9 @@ function App() {
         })
       const hfsyImage = Boolean(imageModelCapabilities(model) && resolveProviderLabel(model.connection.baseUrl) === 'HFSY')
       const publicSources = hfsyImage ? orderedPlanReferences.map((reference) => archivedPublicImageSource(reference, generationHistory, nodes)) : undefined
-      const prepared = publicSources?.every((url): url is string => Boolean(url)) ? publicSources : await Promise.all(orderedPlanReferences.map(async (reference) => {
+      const prepared = publicSources?.every((url): url is string => Boolean(url)) ? publicSources : await Promise.all(orderedPlanReferences.map(async (reference, index) => {
         const media = reference.mediaId ? await loadHistoryMedia(reference.mediaId) : null
+        if (isHfsySeedream55Model(model.connection.baseUrl, model.model.id)) return publicSources?.[index] || publishHfsyReferenceImage(model.connection, media?.blob ?? reference.url, controller.signal, 'image')
         return prepareReferenceImageForRequest(media?.blob || reference.url, controller.signal, reference.name)
       }))
       const images: Awaited<ReturnType<typeof generateRemoteImages>> = []
@@ -13218,9 +13710,10 @@ function App() {
 
   const shellWidth = shellRef.current?.clientWidth ?? window.innerWidth
   const nodeCenterX = nodeOverlayRect ? nodeOverlayRect.left + nodeOverlayRect.width / 2 : shellWidth / 2
-  const nodeEditorWidth = Math.max(260, Math.min(760, shellWidth - 32))
+  const nodeEditorLeftInset = touchCanvasMode || shellWidth < 620 ? 16 : 76
+  const nodeEditorWidth = Math.max(260, Math.min(760, shellWidth - nodeEditorLeftInset - 16))
   const nodeEditorCenterX = Math.max(
-    16 + nodeEditorWidth / 2,
+    nodeEditorLeftInset + nodeEditorWidth / 2,
     Math.min(nodeCenterX, shellWidth - 16 - nodeEditorWidth / 2),
   )
   // Contextual controls keep one stable spatial rule: the editor is always
@@ -13231,6 +13724,8 @@ function App() {
     setImageParameterMenuOpen(false)
     setVideoParameterMenuOpen(false)
   })
+  const mediaModelMenuRef=useRef<HTMLDivElement>(null)
+  useAnchoredPopover(imageModelMenuOpen||videoModelMenuOpen,mediaModelMenuRef,()=>{setImageModelMenuOpen(false);setVideoModelMenuOpen(false)})
   const nodeToolbarTop = nodeOverlayRect ? nodeOverlayRect.top - 40 : 0
   const filteredWorkspaceProjects = useMemo(() => {
     const query = projectSearch.trim().toLocaleLowerCase()
@@ -13301,7 +13796,14 @@ function App() {
     const collapsedParentByChildId = new Map(nodes
       .filter((node) => node.parentId && collapsedGroupIds.has(node.parentId))
       .map((node) => [node.id, node.parentId!] as const))
-    if (!groupIds.size && !collapsedParentByChildId.size) return edges
+    const focusedIds = new Set(nodes.filter(node => node.selected).map(node => node.id))
+    const displayEdges = edges.map(edge => {
+      const nodeFocused = Boolean(edge.selected) || [edge.source, edge.target, collapsedParentByChildId.get(edge.source), collapsedParentByChildId.get(edge.target)]
+        .some(id => id !== undefined && focusedIds.has(id))
+      const className = [edge.className?.replace(/\bis-node-focused\b/g, '').trim(), nodeFocused ? 'is-node-focused' : ''].filter(Boolean).join(' ')
+      return { ...edge, className, data: { ...edge.data, nodeFocused } }
+    })
+    if (!groupIds.size && !collapsedParentByChildId.size) return displayEdges
 
     const nodeById = new Map(nodes.map((node) => [node.id, node]))
     const getNodeCenter = (nodeId: string) => {
@@ -13324,7 +13826,7 @@ function App() {
 
     // Groups are layout-only. While collapsed, crossing edges terminate on the
     // folder shell; canonical child-to-node edges stay untouched for expansion.
-    return edges.flatMap((edge) => {
+    return displayEdges.flatMap((edge) => {
       if (groupIds.has(edge.source) || groupIds.has(edge.target)) return []
       const collapsedSourceGroupId = collapsedParentByChildId.get(edge.source)
       const collapsedTargetGroupId = collapsedParentByChildId.get(edge.target)
@@ -13377,7 +13879,7 @@ function App() {
       setActiveEditorNodeId(null)
       setActiveImageNodeId(null)
       setActiveGenerationNodeId(null)
-      setActiveVideoNodeId(null)
+      setActiveVideoNodeId(null); setActiveAudioNodeId(null)
       setExpandedEditorNodeId(null)
     }
     if (!selectedNodes.some((node) => node.data.kind === 'group')) {
@@ -14017,7 +14519,7 @@ function App() {
     setActiveEditorNodeId(null)
     setActiveImageNodeId(null)
     setActiveGenerationNodeId(null)
-    setActiveVideoNodeId(null)
+    setActiveVideoNodeId(null); setActiveAudioNodeId(null)
     setExpandedEditorNodeId(null)
   }
 
@@ -14177,14 +14679,17 @@ function App() {
     }
   }
 
-  const addSelectedNodesToAgentConversation = () => {
-    const selectedReferences = getSelectedNodesWithGroupChildren().flatMap((node): AgentImageReference[] => {
+  const addSelectedNodesToAgentConversation = (nodeIds?: string[]) => {
+    const selected = nodeIds ? nodesWithGroupChildren(nodes, nodeIds) : getSelectedNodesWithGroupChildren()
+    const textNodes = selected.filter(node => node.data.kind === 'text' && node.data.body.trim()).map(node => ({ id: node.id, name: getNodeDisplayTitle(node.data) }))
+    if (textNodes.length) { setAgentPendingTextNodes(textNodes); setAgentOpen(true); setAgentCanvasPicking(false) }
+    const selectedReferences = selected.flatMap((node): AgentImageReference[] => {
       if ((node.data.kind !== 'image' && node.data.kind !== 'upload') || !node.data.imageUrl) return []
       return [{ nodeId: node.id, name: getNodeDisplayTitle(node.data), url: node.data.imageUrl, mediaId: node.data.imageMediaId }]
     })
     const uniqueReferences = Array.from(new Map(selectedReferences.map((reference) => [reference.nodeId, reference])).values())
     if (!uniqueReferences.length) {
-      setToastMessage('选区中没有已生成或已上传的图片')
+      setToastMessage(textNodes.length ? `已将 ${textNodes.length} 个文本节点加入 Disy 本轮参考` : '选区中没有可引用的结果')
       return
     }
 
@@ -14223,7 +14728,7 @@ function App() {
     const groupTitle = selectedGroupNode?.data.title || `组合资产 · ${selectedNodes.filter((node) => node.data.kind !== 'group').length} 个节点`
     const asset: SavedAsset = {
       id: `asset-group-${Date.now()}`,
-      savedAt: new Date().toISOString(),
+      savedAt: new Date().toISOString(), projectId: activeProjectId,
       type: 'group',
       title: groupTitle,
       folderId: null,
@@ -14323,22 +14828,19 @@ function App() {
   }
 
   const persistAssetFolders = (folders: AssetFolder[]) => {
-    localStorage.setItem(ASSET_FOLDERS_KEY, JSON.stringify(folders))
-    setAssetFolders(folders)
+    try {
+      localStorage.setItem(ASSET_FOLDERS_KEY, JSON.stringify(folders))
+      setAssetFolders(folders)
+      return true
+    } catch { setToastMessage('文件夹保存失败，请检查本地存储空间'); return false }
   }
 
-  const createAssetFolder = () => {
-    const name = newFolderName.trim()
-    if (!name) return
-    if (assetFolders.some((folder) => folder.name.toLowerCase() === name.toLowerCase())) {
-      setToastMessage('已存在同名文件夹')
-      return
-    }
-    const folder: AssetFolder = { id: `folder-${Date.now()}`, name }
-    persistAssetFolders([...assetFolders, folder])
-    setActiveAssetFolderId(folder.id)
-    setNewFolderName('')
-    setCreatingFolder(false)
+  const createAssetFolder = (value:string) => {
+    try {
+      const folder: AssetFolder = { id: `folder-${crypto.randomUUID()}`, name:assetFolderName(value,assetFolders) }
+      if(!persistAssetFolders([...assetFolders,folder]))return false
+      setActiveAssetFolderId(folder.id); setCreatingFolder(false); return true
+    } catch(error) {setToastMessage(error instanceof Error?error.message:'无法新建文件夹');return false}
   }
 
   const uploadAssets = (files: FileList | File[]) => {
@@ -14354,7 +14856,7 @@ function App() {
       historyMediaObjectUrlsRef.current.set(mediaId, imageUrl)
       return {
         id: `asset-upload-${Date.now()}-${crypto.randomUUID()}`,
-        savedAt: new Date().toISOString(),
+        savedAt: new Date().toISOString(), projectId: activeProjectId,
         type: 'node',
         title: file.name,
         folderId: targetFolder,
@@ -14369,7 +14871,7 @@ function App() {
         },
       }
     })).then((uploadedAssets) => {
-      const nextAssets = [...savedAssets, ...uploadedAssets]
+      const nextAssets = [...savedAssetsRef.current, ...uploadedAssets]
       return commitSavedAssets(nextAssets, `已上传 ${uploadedAssets.length} 个资产`)
     }).catch((error) => setToastMessage(`资产上传失败：${error instanceof Error ? error.message : '文件读取失败'}`))
   }
@@ -14433,8 +14935,9 @@ function App() {
   }
 
   const moveAssetToFolder = (assetId: string, folderId: string | null) => {
-    const nextAssets = savedAssets.map((asset) => asset.id === assetId ? { ...asset, folderId } : asset)
-    void commitSavedAssets(nextAssets, folderId ? '资产已移动到文件夹' : '资产已移至未归档')
+    if(folderId && !assetFolders.some(folder=>folder.id===folderId))return
+    const ids=new Set(selectedAssetIds.includes(assetId)?selectedAssetIds:[assetId])
+    void assetGuidelineQueueRef.current.run({projectId:'shared',canvasId:'assets'},()=>commitSavedAssets(savedAssetsRef.current.map(asset=>ids.has(asset.id)?{...asset,folderId}:asset),folderId?'资产已移动到文件夹':'资产已移至未归档'))
   }
 
   const placeAssetOnCanvas = (assetId: string, position: { x: number; y: number }) => {
@@ -14452,7 +14955,7 @@ function App() {
         id: `asset-node-${stamp}`,
         type: 'disy',
         position,
-        data: { ...asset.data },
+        data: { ...asset.data, assetSourceId: asset.id, assetBrief: asset.brief },
         style: asset.style ? { ...defaultStyle, ...asset.style } : defaultStyle,
       }
       setNodes((current) => [...current, node])
@@ -14489,122 +14992,6 @@ function App() {
     setToastMessage('组合资产已放入画布')
   }
 
-  const applyWorkflowTemplate = (template: WorkflowTemplate) => {
-    if (!template.nodes.length) return
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    const idMap = new Map(template.nodes.map((node, index) => [node.id, `workflow-${stamp}-${index}`]))
-    const minX = Math.min(...template.nodes.map((node) => node.position.x))
-    const minY = Math.min(...template.nodes.map((node) => node.position.y))
-    const origin = screenToFlowPosition({ x: Math.max(180, window.innerWidth * .25), y: Math.max(140, window.innerHeight * .22) })
-    const nodeSize = (node: CanvasNode | WorkflowTemplate['nodes'][number]) => ({
-      width: Number.parseFloat(String(node.style?.width ?? '')) || (node.data?.kind === 'text' ? 420 : 280),
-      height: Number.parseFloat(String(node.style?.height ?? '')) || (node.data?.kind === 'text' ? 240 : 300),
-    })
-    const templateWidth = Math.max(...template.nodes.map((node) => node.position.x - minX + nodeSize(node).width))
-    const templateHeight = Math.max(...template.nodes.map((node) => node.position.y - minY + nodeSize(node).height))
-    const existingRects = nodes.filter((node) => !node.parentId).map((node) => {
-      const size = nodeSize(node)
-      return { id: node.id, left: node.position.x, top: node.position.y, right: node.position.x + size.width, bottom: node.position.y + size.height }
-    })
-    const overlapsExisting = (candidate: { x: number; y: number }) => existingRects.some((rect) => !(
-      candidate.x + templateWidth + 54 < rect.left
-      || candidate.x - 54 > rect.right
-      || candidate.y + templateHeight + 54 < rect.top
-      || candidate.y - 54 > rect.bottom
-    ))
-    const placementCandidates = [{ x: origin.x, y: origin.y }]
-    for (let ring = 1; ring <= 8; ring += 1) {
-      placementCandidates.push(
-        { x: origin.x + ring * 380, y: origin.y },
-        { x: origin.x, y: origin.y + ring * 340 },
-        { x: origin.x - ring * 380, y: origin.y },
-        { x: origin.x, y: origin.y - ring * 340 },
-        { x: origin.x + ring * 380, y: origin.y + ring * 340 },
-        { x: origin.x - ring * 380, y: origin.y + ring * 340 },
-      )
-    }
-    const safeOrigin = placementCandidates.find((candidate) => !overlapsExisting(candidate)) ?? {
-      x: origin.x,
-      y: Math.max(origin.y, ...existingRects.map((rect) => rect.bottom + 120)),
-    }
-    const placementWasAdjusted = safeOrigin.x !== origin.x || safeOrigin.y !== origin.y
-    const restoredNodes: CanvasNode[] = template.nodes.map((node) => ({
-      ...node,
-      id: idMap.get(node.id)!,
-      // A newly inserted workflow should be ready for the batch toolbar. Keep
-      // uploads unselected because they are inputs rather than billable work.
-      selected: node.data.kind === 'text' || node.data.kind === 'image' || node.data.kind === 'video',
-      position: { x: origin.x + node.position.x - minX, y: origin.y + node.position.y - minY },
-      data: { ...node.data } as CanvasNode['data'],
-      style: node.style ? { ...node.style } : undefined,
-    }))
-    const restoredNodeIds = new Set(restoredNodes.map((node) => node.id))
-    const restoredEdges: Edge[] = template.edges.map((templateEdge, index) => ({
-      ...templateEdge,
-      id: `workflow-edge-${stamp}-${index}`,
-      source: idMap.get(templateEdge.source) ?? templateEdge.source,
-      target: idMap.get(templateEdge.target) ?? templateEdge.target,
-      selected: false,
-    }))
-    const restoredRunnableIds = restoredNodes.filter((node) => node.data.kind === 'text' || node.data.kind === 'image' || node.data.kind === 'video').map((node) => node.id)
-    setNodes((current) => [...current.map((node) => ({ ...node, selected: false })), ...restoredNodes])
-    setEdges((current) => [...current.map((item) => ({ ...item, selected: false })), ...restoredEdges])
-    setSelectedNodeIds(restoredRunnableIds)
-    if (!placementWasAdjusted) {
-      setToastMessage(`已添加工作流：${template.title}`)
-      window.requestAnimationFrame(() => fitCanvas({ nodes: restoredNodes.map((node) => ({ id: node.id })), padding: .18, duration: 520 }))
-      return
-    }
-    setToastMessage('检测到画板重叠，正在自动寻找空位…')
-    window.requestAnimationFrame(() => {
-      const coveredIds = existingRects.filter((rect) => !(
-        origin.x + templateWidth <= rect.left
-        || origin.x >= rect.right
-        || origin.y + templateHeight <= rect.top
-        || origin.y >= rect.bottom
-      )).map((rect) => rect.id)
-      const coveredCards = coveredIds.flatMap((coveredId) => Array.from(
-        shellRef.current?.querySelectorAll<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(coveredId)}"] > .disy-node, .react-flow__node[data-id="${CSS.escape(coveredId)}"] > .canvas-group-node`) ?? [],
-      ))
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!reducedMotion && coveredCards.length) {
-        gsap.fromTo(coveredCards, {
-          rotateX: 0,
-          rotateY: 0,
-          scale: 1,
-          transformPerspective: 700,
-        }, {
-          rotateX: -1.6,
-          rotateY: 2.4,
-          scale: .992,
-          duration: .14,
-          repeat: 1,
-          yoyo: true,
-          ease: 'power2.inOut',
-          stagger: .025,
-          clearProps: 'transform,transformPerspective',
-        })
-      }
-      window.setTimeout(() => {
-        const offsetX = safeOrigin.x - origin.x
-        const offsetY = safeOrigin.y - origin.y
-        setNodes((current) => current.map((node) => restoredNodeIds.has(node.id)
-          ? { ...node, position: { x: node.position.x + offsetX, y: node.position.y + offsetY } }
-          : node))
-        setToastMessage(`已避开重叠并添加：${template.title}`)
-        window.requestAnimationFrame(() => fitCanvas({ nodes: restoredNodes.map((node) => ({ id: node.id })), padding: .18, duration: 520 }))
-      }, reducedMotion ? 0 : 310)
-    })
-  }
-
-  const createCompositeWorkflow = (config: CompositeWorkbenchConfig) => {
-    if (!activeCompositeSkill) return
-    const template = buildCompositeWorkflow(activeCompositeSkill, config)
-    applyWorkflowTemplate(template)
-    setActiveCompositeSkill(null)
-    setToastMessage(`已建立复合工作流：${template.title}`)
-  }
-
   const deleteGenerationRecord = (recordId: string) => {
     const nextHistory = generationHistory.filter((record) => record.id !== recordId)
     localStorage.setItem(GENERATION_HISTORY_KEY, JSON.stringify(nextHistory))
@@ -14624,12 +15011,17 @@ function App() {
     setToastMessage(`已删除 ${recordIds.length} 条历史记录`)
   }
 
+  const projectAssetNodes=[...workspaceCanvases.filter(canvas=>canvas.projectId===activeProjectId).flatMap(canvas=>canvas.nodes as CanvasNode[]),...nodes]
+  const projectAssetIds=new Set(projectAssetNodes.flatMap(node=>[node.data.assetSourceId,node.data.imageMediaId,node.data.videoMediaId].filter(Boolean)))
   const filteredAssets = savedAssets.filter((asset) => {
-    if (activeAssetFolderId === 'unfiled' && asset.folderId) return false
+    if(assetScope==='current' && asset.projectId!==activeProjectId && ![asset.id,asset.data?.imageMediaId,asset.data?.videoMediaId].some(id=>id&&projectAssetIds.has(id)))return false
+    const kind=asset.type==='group'?'group':asset.data?.kind==='video'?'video':asset.data?.kind==='text'?'text':'image'
+    if(assetKindFilter!=='all'&&kind!==assetKindFilter)return false
+    if (activeAssetFolderId === 'unfiled' && asset.folderId && assetFolders.some(folder=>folder.id===asset.folderId)) return false
     if (activeAssetFolderId !== 'all' && activeAssetFolderId !== 'unfiled' && asset.folderId !== activeAssetFolderId) return false
     const query = assetSearch.trim().toLowerCase()
     if (!query) return true
-    const searchable = [asset.title, asset.data?.title, asset.data?.fileName, asset.data?.body]
+    const searchable = [asset.title, asset.data?.title, asset.data?.fileName, asset.data?.body,...asset.tags??[],asset.brief?.category,asset.brief?.purpose]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
@@ -14672,7 +15064,8 @@ function App() {
     groups.set(key, current)
     return groups
   }, new Map<string, GenerationRecord[]>()).entries()).reverse()
-  useEffect(() => { setAssetLibraryPage(1) }, [activeAssetFolderId, assetSearch, assetScope])
+  useEffect(() => { setAssetLibraryPage(1) }, [activeAssetFolderId, assetSearch, assetScope,assetKindFilter])
+  useEffect(()=>{setAssetLibraryPage(page=>Math.min(page,assetLibraryTotalPages))},[assetLibraryTotalPages])
   useEffect(() => { setGenerationHistoryPage(1) }, [activeProjectId, generationHistorySearch])
   useEffect(() => { if (assetLibraryPage > assetLibraryTotalPages) setAssetLibraryPage(assetLibraryTotalPages) }, [assetLibraryPage, assetLibraryTotalPages])
   useEffect(() => { if (generationHistoryPage > generationHistoryTotalPages) setGenerationHistoryPage(generationHistoryTotalPages) }, [generationHistoryPage, generationHistoryTotalPages])
@@ -14816,6 +15209,451 @@ function App() {
   }
   const formatProviderCreditAmount = (credits: ProviderCredits) => formatProviderCreditView(credits).amount
   const formatProviderCreditUnit = (credits: ProviderCredits) => formatProviderCreditView(credits).unit
+  const creationPositionsBeside = (source: CanvasNode, count = 1) => creationCandidatePositions({ ...(getInternalNode(source.id)?.internals.positionAbsolute ?? source.position), ...getNodeSize(source) }, count, nodes.filter(node => node.id !== source.id && !node.hidden).map(node => ({ ...(getInternalNode(node.id)?.internals.positionAbsolute ?? node.position), ...getNodeSize(node) })))
+
+  const restoreCreationVersion = (nodeId: string, versionId: string) => {
+    if (activeGeneratingNodeIds.has(nodeId) || comparisonControllerRef.current) { setToastMessage('请先停止生成再切换版本'); return }
+    setNodes(current => current.map(node => {
+      if (node.id !== nodeId) return node
+      if (node.data.kind === 'text') {
+        const version = node.data.textVersions?.find(item => item.id === versionId)
+        if (!version) return node
+        const hasCurrent = node.data.textVersions?.some(item => item.text === node.data.body)
+        const versions = hasCurrent ? node.data.textVersions : [...(node.data.textVersions ?? []), { id: `text-manual-${crypto.randomUUID()}`, text: node.data.body, createdAt: new Date().toISOString() }]
+        return { ...node, data: { ...node.data, body: version.text, textVersions: versions, activeTextVersionId: version.id, creationRequest: version.request } }
+      }
+      if (node.data.kind === 'video') {
+        const version = node.data.videoVariants?.find(item => item.id === versionId)
+        return version ? { ...node, data: { ...node.data, ...videoVariantSelection(version), director: version.request ? directorSettingsFromRequest(version.request) : inheritDirectorSettings(node.data), creationRequest: version.request } } : node
+      }
+      const version = node.data.imageVariants?.find(item => item.id === versionId)
+      return version ? { ...node, data: { ...node.data, imageUrl: version.url, imageMediaId: version.mediaId, fileName: version.fileName, activeImageVariantId: version.id, director: version.request ? directorSettingsFromRequest(version.request) : inheritDirectorSettings(node.data), creationRequest: version.request } } : node
+    }))
+    setToastMessage('已恢复版本，其他版本仍保留')
+  }
+
+  const adoptCreationCandidate = (nodeId: string) => {
+    const candidate = nodes.find(node => node.id === nodeId && node.data.comparisonState === 'success')
+    const source = nodes.find(node => node.id === candidate?.data.generationSourceNodeId)
+    if (!candidate || !source || !candidate.data.creationRequest) { setToastMessage('原节点已不存在，可从候选创建分支'); return }
+    if (activeGeneratingNodeIds.has(source.id) || comparisonControllerRef.current) { setToastMessage('请先停止生成再采用候选'); return }
+    const receipt = candidate.data.creationRequest
+    setNodes(current => current.map(node => {
+      if (node.id === source.id && candidate.data.kind === 'text') return { ...node, data: { ...node.data, ...appendTextVersion(node.data, candidate.data.body, receipt), creationRequest: receipt, status: '已采用候选' } }
+      if (node.id === source.id && candidate.data.kind === 'image') {
+        const variant = candidate.data.imageVariants?.find(item => item.id === candidate.data.activeImageVariantId)
+        if (!variant) return node
+        const previous = node.data.imageVariants?.length ? node.data.imageVariants : node.data.imageUrl ? [{ id: `original-${node.id}`, url: node.data.imageUrl, mediaId: node.data.imageMediaId, fileName: node.data.fileName || 'original.png', createdAt: '', request: node.data.creationRequest }] : []
+        return { ...node, data: { ...node.data, imageUrl: variant.url, imageMediaId: variant.mediaId, fileName: variant.fileName, imageVariants: [...previous.filter(item => item.id !== variant.id), variant], activeImageVariantId: variant.id, director: directorSettingsFromRequest(receipt), creationRequest: receipt, status: '已采用候选' } }
+      }
+      return node.data.comparisonGroupId === candidate.data.comparisonGroupId ? { ...node, data: { ...node.data, comparisonChosen: node.id === candidate.id } } : node
+    }))
+    setToastMessage('已采用到原节点；原有结果和其他候选均保留')
+  }
+
+  const branchCreationNode = (nodeId: string, edit: boolean) => {
+    const source = nodes.find(node => node.id === nodeId)
+    if (!source) return
+    const id = `branch-${crypto.randomUUID()}`
+    const data: CanvasNode['data'] = { ...source.data, director: inheritDirectorSettings(source.data), generationSourceNodeId: source.id, title: `${source.data.title} · ${edit ? '继续创作' : '分支'}`, comparisonGroupId: undefined, comparisonState: undefined, comparisonError: undefined, comparisonEnabled: false, comparisonChosen: undefined, latestComparisonGroupId: undefined, imageTaskId: undefined, generationError: undefined, pendingCreationRequest: undefined, status: '待生成' }
+    if (edit && source.data.kind === 'image') Object.assign(data, { referenceImages: [], referenceImageUrl: source.data.imageUrl, referenceImageMediaId: source.data.imageMediaId, referenceImageName: source.data.title, imageUrl: undefined, imageMediaId: undefined, imageVariants: undefined, activeImageVariantId: undefined, useCurrentImageAsReference: false })
+    if (edit && source.data.kind === 'video') Object.assign(data, { videoReferenceUrl: source.data.videoUrl, videoReferenceMediaId: source.data.videoMediaId, videoReferenceFileName: source.data.fileName, videoGenerationMethod: 'edit', videoUrl: undefined, videoMediaId: undefined, videoVariants: undefined, activeVideoVariantId: undefined, videoTaskId: undefined, pendingVideoResults: undefined })
+    setNodes(current => [...current.map(node => ({ ...node, selected: false })), { ...source, id, parentId: undefined, extent: undefined, selected: true, position: creationPositionsBeside(source)[0], data }])
+    setEdges(current => [...current, { id: `edge-${crypto.randomUUID()}`, source: nodeId, target: id, type: 'luminous', data: { referenceSelected: edit } }])
+    setSelectedNodeIds([id])
+    setActiveEditorNodeId(data.kind === 'text' ? id : null); setActiveGenerationNodeId(data.kind === 'image' ? id : null); setActiveImageNodeId(null); setActiveVideoNodeId(data.kind === 'video' ? id : null)
+    setToastMessage('已创建分支，原节点保留')
+  }
+
+  const restoreCreationDraft = async (nodeId: string, request: CreationRequest) => {
+    const source = nodes.find(node => node.id === nodeId)
+    if (!source) return
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    try {
+      const refs = await Promise.all(request.references.filter(reference => reference.kind === 'image').map(async (reference, index) => {
+        const media = reference.mediaId ? await loadHistoryMedia(reference.mediaId) : undefined
+        const url = media ? URL.createObjectURL(media.blob) : reference.url
+        if (!url || !media && url.startsWith('blob:')) throw new Error(`参考图 ${reference.name} 已失效，请重新添加`)
+        if (media && reference.mediaId) historyMediaObjectUrlsRef.current.set(reference.mediaId, url!)
+        return { id: `draft-ref-${index}`, name: reference.name, url, mediaId: reference.mediaId }
+      }))
+      const id = `draft-${crypto.randomUUID()}`
+      const textGuide = request.references.filter(reference => reference.kind === 'text').map(reference => `${reference.name}\n${reference.text ?? ''}`).join('\n\n')
+      const prompt = [request.prompt.replace(/@\[node:[^\]]+\]/g, ''), textGuide].filter(Boolean).join('\n\n')
+      const data: CanvasNode['data'] = { ...source.data, kind: request.kind, director: directorSettingsFromRequest(request), creationRequest: request, title: `${source.data.title} · 请求草稿`, body: prompt, promptText: prompt, referenceImages: refs, referenceImageUrl: undefined, referenceImageMediaId: undefined, useCurrentImageAsReference: false,
+        imageUrl: undefined, imageMediaId: undefined, imageVariants: undefined, activeImageVariantId: undefined, textVersions: undefined, activeTextVersionId: undefined,
+        imageModelConnectionId: request.model.connectionId, imageModelId: request.model.id, imageModelName: request.model.name,
+        imageAspectRatio: request.parameters.aspectRatio as ImageAspectRatio | undefined, imageResolution: request.parameters.resolution as CanvasNode['data']['imageResolution'], imageDetail: request.parameters.detail as CanvasNode['data']['imageDetail'], imageOutput: request.parameters.output as ImageOutput | undefined, imageGenerationCount: 1,
+        videoModelConnectionId: request.model.connectionId, videoModelId: request.model.id, videoModelName: request.model.name,
+        videoGenerationMethod: request.parameters.mode as CanvasNode['data']['videoGenerationMethod'],
+        videoAspectRatio: request.parameters.aspectRatio as CanvasNode['data']['videoAspectRatio'], videoResolution: request.parameters.resolution as CanvasNode['data']['videoResolution'], videoDuration: request.parameters.seconds as number | undefined, videoGenerateAudio: request.parameters.generateAudio as boolean | undefined,
+        videoUrl: undefined, videoMediaId: undefined, videoVariants: undefined, activeVideoVariantId: undefined, videoTaskId: undefined, pendingVideoResults: undefined,
+        generationSourceNodeId: nodeId, comparisonGroupId: undefined, comparisonState: undefined, comparisonError: undefined, comparisonEnabled: false, comparisonChosen: undefined, latestComparisonGroupId: undefined, imageTaskId: undefined, generationError: undefined, pendingCreationRequest: undefined, status: '待生成' }
+      if (request.kind === 'video') {
+        const videoRefs = request.references.filter(reference => reference.kind === 'video')
+        Object.assign(data, { videoReferenceImageUrl: refs[0]?.url, videoReferenceImageMediaId: refs[0]?.mediaId,
+          videoFirstFrameUrl: refs[0]?.url, videoFirstFrameMediaId: refs[0]?.mediaId, videoLastFrameUrl: refs[1]?.url, videoLastFrameMediaId: refs[1]?.mediaId,
+          videoReferenceUrl: undefined, videoReferenceMediaId: undefined, videoReferenceVideos: videoRefs.map((reference, index) => ({ id: `draft-video-${index}`, name: reference.name, url: reference.url, mediaId: reference.mediaId })),
+          videoReferenceAudioLinks: request.references.filter(reference => reference.kind === 'audio').map(reference => reference.url).filter((url): url is string => Boolean(url)), videoReferenceOrder: undefined,
+        })
+      }
+      await appendCanvasGraphAtOrigin(origin, { ...source, id, parentId: undefined, extent: undefined, selected: true, position: creationPositionsBeside(source)[0], data }, { id: `edge-${crypto.randomUUID()}`, source: nodeId, target: id, type: 'luminous', data: { referenceSelected: false } })
+      if (origin.canvasId === activeCanvasIdRef.current && origin.projectId === activeProjectIdRef.current) {
+        setSelectedNodeIds([id]); setActiveEditorNodeId(request.kind === 'text' ? id : null); setActiveGenerationNodeId(request.kind === 'image' ? id : null); setActiveImageNodeId(null); setActiveVideoNodeId(request.kind === 'video' ? id : null)
+      }
+      setToastMessage('已恢复到新草稿；生成前请检查当前模型、参考和项目后缀')
+    } catch (error) { setToastMessage(error instanceof Error ? error.message : '恢复草稿失败') }
+  }
+
+  const executeComparison = async (candidates: CanvasNode[]) => {
+    if (comparisonControllerRef.current || !candidates.length) return
+    const controller = new AbortController()
+    comparisonControllerRef.current = controller
+    setComparisonRunning(true)
+    const patchCandidate = async (candidate: CanvasNode, patch: Partial<CanvasNode['data']>) => {
+      const receipt = candidate.data.creationRequest!
+      await patchCanvasNodesAtOrigin(receipt.origin, current => current.map(node => node.id === candidate.id ? { ...node, data: { ...node.data, ...patch } } : node), true)
+    }
+    try {
+      await runCandidateQueue(candidates, async candidate => {
+        const receipt = creationRequest(candidate.data.creationRequest!)
+        const connection = useDisyStore.getState().apiSettings.connections.find(item => item.id === receipt.model.connectionId && isConnectionUsable(item))
+        const model = connection?.models.find(item => item.id === receipt.model.id && item.enabled && item.capability === receipt.kind)
+        try {
+          if (!connection || !model) throw new Error('原连接或模型已停用，请重新配置后再重试')
+          await patchCandidate(candidate, { creationRequest: receipt, comparisonState: 'running', comparisonError: undefined, status: '对比生成中', imageTaskId: undefined })
+          const references = receipt.references.filter(reference => reference.kind === 'image')
+          if (receipt.references.some(reference => reference.kind === 'video' || reference.kind === 'audio')) throw new Error('当前对比不支持视频或音频参考，请使用普通生成')
+          if (receipt.kind === 'image') {
+            const issue = await checkGenerationReferences({ kind: 'image', base: connection.baseUrl, model: model.id, entries: references.map(reference => ({ kind: 'image', url: reference.url, mediaId: reference.mediaId })) }, controller.signal)
+            if (issue) throw new Error(issue)
+          }
+          const referenceImages = await Promise.all(references.map(async reference => {
+            const media = reference.mediaId ? await loadHistoryMedia(reference.mediaId) : undefined
+            const source = media?.blob ?? reference.url
+            if (!source) throw new Error(`参考素材 ${reference.name} 已丢失`)
+            if (receipt.kind === 'image' && resolveProviderLabel(connection.baseUrl) === 'HFSY') return publishHfsyReferenceImage(connection, source, controller.signal, 'image')
+            return prepareReferenceImageForRequest(source, controller.signal, reference.name)
+          }))
+          controller.signal.throwIfAborted()
+          const settings = { baseUrl: connection.baseUrl, apiKey: connection.apiKey, authMode: connection.authMode, model: model.id }
+          const log = (entry: GenerationAdminLog) => captureGenerationAdminLog(entry, { prompt: receipt.resolvedPrompt, modelName: model.name, connectionName: connection.name, projectId: receipt.origin.projectId, canvasId: receipt.origin.canvasId, nodeId: candidate.id })
+          if (receipt.kind === 'text') {
+            const output = await requestRemoteText(settings, receipt.resolvedPrompt, { referenceImages, signal: controller.signal, captureAdminLog: log })
+            if (!output.trim()) throw new Error('模型没有返回文本')
+            await patchCanvasNodesAtOrigin(receipt.origin, current => current.map(node => node.id === candidate.id ? { ...node, data: { ...node.data, ...appendTextVersion(node.data, output, receipt), comparisonState: 'success', comparisonError: undefined, status: '对比完成' } } : node), true)
+            appendOutputHistory({ kind: 'text', status: 'success', prompt: receipt.prompt, modelId: model.id, modelName: model.name, connectionName: connection.name, requestedCount: 1, outputCount: 1, canvasId: receipt.origin.canvasId, nodeId: candidate.id, preview: output.slice(0, 240) }, receipt.origin.projectId)
+          } else {
+            const options = resolveImageModelOptions(connection.baseUrl, model.id, { aspectRatio: receipt.parameters.aspectRatio as string | undefined, resolution: receipt.parameters.resolution as CanvasNode['data']['imageResolution'], detail: receipt.parameters.detail as CanvasNode['data']['imageDetail'], output: receipt.parameters.output as ImageOutput | undefined })
+            const images = await generateRemoteImages(settings, { ...options, prompt: receipt.resolvedPrompt, count: 1, referenceImages, signal: controller.signal, captureAdminLog: log,
+              onTaskId: taskId => { void patchCandidate(candidate, { imageTaskId: taskId }).catch(() => undefined) } })
+            if (!images.length) throw new Error('模型没有返回图片')
+            const records = await archiveGenerationRecords(images.slice(0, 1).map((image, index) => ({ id: `compare-media-${crypto.randomUUID()}`, createdAt: new Date().toISOString(), prompt: receipt.resolvedPrompt, model: model.name, imageUrl: image.url, fileName: imageFileName(`compare-${candidate.id}-${index + 1}`, image.url), projectId: receipt.origin.projectId })))
+            const variants: ImageVariant[] = records.map(record => ({ id: record.id, url: record.imageUrl, mediaId: record.mediaId, sourceUrl: record.sourceUrl, fileName: record.fileName, createdAt: record.createdAt, request: receipt }))
+            await patchCandidate(candidate, { imageUrl: variants[0].url, imageMediaId: variants[0].mediaId, fileName: variants[0].fileName, imageVariants: variants, activeImageVariantId: variants[0].id, comparisonState: 'success', comparisonError: undefined, status: records[0].mediaId ? '对比完成' : '对比完成 · 请备份外链结果' })
+            setGenerationHistory(current => [...current, ...records])
+            appendOutputHistory({ kind: 'image', status: 'success', prompt: receipt.prompt, modelId: model.id, modelName: model.name, connectionName: connection.name, requestedCount: 1, outputCount: records.length, canvasId: receipt.origin.canvasId, nodeId: candidate.id, results: records.flatMap(record => record.mediaId ? [{ mediaId: record.mediaId }] : []) }, receipt.origin.projectId)
+          }
+        } catch (error) {
+          const interrupted = controller.signal.aborted
+          const problem = toOutputHistoryError(error)
+          const message = interrupted ? '已停止；请求若已提交，请先检查服务商任务再决定是否重试' : [problem.summary, problem.detail].filter(Boolean).join('\n').replaceAll(connection?.apiKey || '\u0000', '[已隐藏凭据]')
+          await patchCandidate(candidate, { comparisonState: interrupted ? 'interrupted' : 'failed', comparisonError: message, status: interrupted ? '对比已中断' : '对比失败' })
+          if (!interrupted) appendOutputHistory({ kind: receipt.kind, status: 'failed', prompt: receipt.prompt, modelId: receipt.model.id, modelName: receipt.model.name, connectionName: receipt.model.connectionName, requestedCount: 1, outputCount: 0, canvasId: receipt.origin.canvasId, nodeId: candidate.id, error: toOutputHistoryError(error) }, receipt.origin.projectId)
+        }
+      }, controller.signal)
+      for (const candidate of candidates) {
+        if (!controller.signal.aborted) break
+        await patchCanvasNodesAtOrigin(candidate.data.creationRequest!.origin, current => current.map(node => node.id === candidate.id && node.data.comparisonState === 'pending' ? { ...node, data: { ...node.data, comparisonState: 'interrupted', status: '未提交 · 本轮已停止' } } : node), true)
+      }
+    } finally {
+      comparisonControllerRef.current = null
+      setComparisonRunning(false)
+    }
+  }
+
+  const prepareCreationComparison = (source: CanvasNode) => {
+    const raw = source.data.kind === 'text' ? source.data.promptText?.trim() || '' : source.data.body.trim()
+    const incoming = nodes.filter(node => edges.some(edge => edge.source === node.id && edge.target === source.id && ((edge.data as { referenceSelected?: boolean } | undefined)?.referenceSelected || raw.includes(getConnectedReferenceMention(node)))))
+    const styles = resolveStylePresets(stylePresets, raw)
+    const imageReferences = uniqueNamedImageReferences([
+      ...(source.data.referenceImages ?? []), ...(source.data.referenceImageUrl ? [{ name: source.data.referenceImageName || '手动参考', url: source.data.referenceImageUrl, mediaId: source.data.referenceImageMediaId }] : []),
+      ...incoming.filter(node => node.data.imageUrl).map(node => ({ name: getConnectedReferenceLabel(node), url: node.data.imageUrl!, mediaId: node.data.imageMediaId })),
+      ...styles.references,
+      ...(source.data.useCurrentImageAsReference && source.data.imageUrl ? [{ name: '当前结果', url: source.data.imageUrl, mediaId: source.data.imageMediaId }] : []),
+    ])
+    const textRefs = incoming.filter(node => node.data.kind === 'text').map(node => ({ kind: 'text' as const, name: getConnectedReferenceLabel(node), text: node.data.body, nodeId: node.id }))
+    const cleaned = incoming.reduce((prompt, node) => prompt.replaceAll(getConnectedReferenceMention(node), `@${getConnectedReferenceLabel(node)}`), raw).replace(/@\[node:[^\]]+\]/g, '')
+    const prompt = [cleaned, textRefs.length ? `参考文本：\n${textRefs.map(reference => `${reference.name}\n${reference.text}`).join('\n\n')}` : '', buildNumberedReferenceGuide(imageReferences), assetGuideForReferences([...imageReferences.map(reference => ({ mediaId: reference.mediaId, url: reference.url, name: reference.name })), ...textRefs.map(reference => ({ nodeId: reference.nodeId, name: reference.name }))]), projectPromptSuffix.trim(), source.data.kind === 'image' ? directorPrompt(inheritDirectorSettings(source.data), 'image') : ''].filter(Boolean).join('\n\n')
+    return { raw, prompt, imageReferences, textRefs, issue: incoming.some(node => node.data.kind === 'video') ? '当前对比不支持视频参考，请使用普通生成' : undefined }
+  }
+
+  const toggleComparisonModel = (node: CanvasNode, key: string) => {
+    const keys = node.data.comparisonModelKeys ?? []
+    if (!keys.includes(key) && keys.length >= 4) { setToastMessage('最多选择 4 个模型'); return }
+    updateNodeData(node.id, { comparisonModelKeys: keys.includes(key) ? keys.filter(item => item !== key) : [...keys, key] })
+  }
+
+  const recoverCreationImage = async (nodeId: string) => {
+    const node = nodes.find(item => item.id === nodeId)
+    if (!node?.data.imageTaskId || activeGeneratingNodeIds.has(nodeId) || comparisonControllerRef.current) return
+    const receipt = node.data.pendingCreationRequest ?? node.data.creationRequest
+    const connection = apiSettings.connections.find(item => item.id === (receipt?.model.connectionId ?? node.data.imageModelConnectionId) && isConnectionUsable(item))
+    const model = receipt?.model.id ?? node.data.imageModelId
+    if (!connection || !model) { setToastMessage('请重新连接原服务商后取回任务，应用不会切换模型重新生成'); return }
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }, taskKey = `image-recover:${nodeId}`
+    const controller = beginGenerationTask(taskKey)
+    if (!controller) return
+    const patch = (update: Partial<CanvasNode['data']>) => patchCanvasNodesAtOrigin(origin, current => current.map(item => item.id === nodeId ? { ...item, data: { ...item.data, ...update } } : item), true)
+    try {
+      await patch({ status: '正在取回原图像任务' })
+      const images = await recoverGeneratedImageTask({ baseUrl: connection.baseUrl, apiKey: connection.apiKey, authMode: connection.authMode, model }, node.data.imageTaskId, controller.signal)
+      const records = await archiveGenerationRecords(images.map((image, index) => ({ id: `recovered-image-${crypto.randomUUID()}`, createdAt: new Date().toISOString(), prompt: receipt?.resolvedPrompt || node.data.body, model: receipt?.model.name || model, projectId: origin.projectId, imageUrl: image.url, fileName: imageFileName(`recovered-${Date.now()}-${index + 1}`, image.url) })))
+      const variants = records.map(record => ({ id: record.id, url: record.imageUrl, mediaId: record.mediaId, sourceUrl: record.sourceUrl, fileName: record.fileName, createdAt: record.createdAt, request: receipt }))
+      await patchCanvasNodesAtOrigin(origin, current => current.map(item => {
+        if (item.id !== nodeId) return item
+        const previous = item.data.imageVariants?.length ? item.data.imageVariants : item.data.imageUrl ? [{ id: `original-${item.id}`, url: item.data.imageUrl, mediaId: item.data.imageMediaId, fileName: item.data.fileName || 'original.png', createdAt: '', request: item.data.creationRequest }] : []
+        return { ...item, data: { ...item.data, imageUrl: variants[0].url, imageMediaId: variants[0].mediaId, fileName: variants[0].fileName, imageVariants: [...previous, ...variants], activeImageVariantId: variants[0].id, creationRequest: receipt, pendingCreationRequest: undefined, comparisonState: item.data.comparisonGroupId ? 'success' : item.data.comparisonState, comparisonError: undefined, generationError: undefined, status: '原任务已取回' } }
+      }), true)
+      setGenerationHistory(current => [...current, ...records])
+      setToastMessage('已取回原任务，没有重新提交生成请求')
+    } catch (error) { await patch({ status: controller.signal.aborted ? '取回已停止' : '取回失败' }); setToastMessage(controller.signal.aborted ? '已停止取回，原任务信息仍保留' : toOutputHistoryError(error).summary) }
+    finally { finishGenerationTask(taskKey) }
+  }
+
+  const startCreationComparison = async (nodeId: string, keys: string[]) => {
+    if (comparisonControllerRef.current) return
+    const source = nodes.find(node => node.id === nodeId)
+    if (!source || source.data.kind !== 'text' && source.data.kind !== 'image') return
+    const available = [...enabledTextModels, ...enabledImageModels].filter(({ connection, model }) => model.capability === source.data.kind && keys.includes(`${connection.id}::${model.id}`))
+    if (available.length < 2 || available.length > 4) { setToastMessage('请自行选择 2–4 个可用模型'); return }
+    const { raw, prompt, imageReferences, textRefs, issue } = prepareCreationComparison(source)
+    if (!raw || issue) { setToastMessage(issue || '请先为源节点填写提示词'); return }
+    const groupId = `comparison-${crypto.randomUUID()}`
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    const candidatePositions = creationPositionsBeside(source, available.length)
+    const candidates: CanvasNode[] = available.map(({ connection, model }, index) => {
+      const id = `candidate-${crypto.randomUUID()}`
+      const comparisonOptions = source.data.kind === 'image' ? resolveImageModelOptions(connection.baseUrl, model.id, { aspectRatio: source.data.imageAspectRatio ?? 'auto', resolution: source.data.imageResolution ?? 'auto', detail: source.data.imageDetail ?? 'auto', output: source.data.imageOutput }) : {}
+      const receipt = creationRequest({ kind: source.data.kind as 'text' | 'image', prompt: raw, resolvedPrompt: prompt,
+        model: { connectionId: connection.id, connectionName: connection.name, id: model.id, name: model.name }, origin: { ...origin, nodeId: id, sourceNodeId: source.id, versionId: source.data.activeImageVariantId ?? source.data.activeTextVersionId },
+        parameters: { ...comparisonOptions, count: 1, directorSettings: source.data.kind === 'image' ? serializeDirectorSettings(inheritDirectorSettings(source.data)) : undefined },
+        references: [...imageReferences.map(reference => ({ kind: 'image' as const, name: reference.name, url: reference.url, mediaId: reference.mediaId })), ...textRefs] })
+      return { id, type: 'disy', position: candidatePositions[index], style: source.style ? { ...source.style } : undefined,
+        data: { kind: source.data.kind, director: directorSettingsFromRequest(receipt), title: `${model.name} · ${connection.name}`, body: source.data.kind === 'image' ? raw : '', promptText: raw, creationRequest: receipt, comparisonGroupId: groupId, comparisonState: 'pending', generationSourceNodeId: source.id, imageModelConnectionId: connection.id, imageModelId: model.id, imageModelName: model.name, status: '等待对比' } }
+    })
+    setModelMenuOpen(false); setImageModelMenuOpen(false)
+    await launchCreationCandidates(candidates, nodeId)
+  }
+
+  const launchCreationCandidates = async (candidates: CanvasNode[], sourceId: string) => {
+    if (comparisonControllerRef.current || !candidates.length) return
+    const origin = candidates[0].data.creationRequest!.origin
+    // Claim the launch synchronously so double clicks cannot create a second billable group.
+    const launching = new AbortController()
+    comparisonControllerRef.current = launching
+    setComparisonRunning(true)
+    try {
+      for (const candidate of candidates) await appendCanvasGraphAtOrigin(origin, candidate, { id: `edge-${crypto.randomUUID()}`, source: sourceId, target: candidate.id, type: 'luminous', data: { referenceSelected: false } })
+      await patchCanvasNodesAtOrigin(origin, current => [...current.map(node => node.id === sourceId ? { ...node, data: { ...node.data, latestComparisonGroupId: candidates[0].data.comparisonGroupId } } : node), ...candidates.filter(candidate => !current.some(node => node.id === candidate.id))], true)
+      if (origin.canvasId === activeCanvasIdRef.current && origin.projectId === activeProjectIdRef.current) window.requestAnimationFrame(() => {
+        setActiveEditorNodeId(null); setActiveGenerationNodeId(null); setActiveImageNodeId(null); setActiveVideoNodeId(null); setActiveAudioNodeId(null)
+        setSelectedNodeIds(candidates.map(node => node.id)); setMarqueeSelectionCommitted(true)
+        setNodes(current => current.map(node => ({ ...node, selected: candidates.some(candidate => candidate.id === node.id) })))
+        void fitCanvas({ nodes: [{ id: sourceId }, ...candidates.map(node => ({ id: node.id }))], padding: .18, duration: reduceMotion ? 0 : 250 })
+      })
+      comparisonControllerRef.current = null
+      if (launching.signal.aborted) { setComparisonRunning(false); return }
+      await executeComparison(candidates)
+    } catch (error) {
+      comparisonControllerRef.current = null; setComparisonRunning(false)
+      setToastMessage(error instanceof Error ? error.message : '无法创建对比任务')
+    }
+  }
+
+  const replayCreationRequest = async (nodeId: string, request: CreationRequest) => {
+    if (request.kind === 'video' || comparisonControllerRef.current) return
+    const source = nodes.find(node => node.id === nodeId)
+    if (!source) return
+    const id = `request-replay-${crypto.randomUUID()}`
+    const receipt = creationRequest({ ...request, parameters: { ...request.parameters, count: 1 }, origin: { projectId: activeProjectId, canvasId: activeCanvasId, nodeId: id, sourceNodeId: source.id, versionId: source.data.activeImageVariantId ?? source.data.activeTextVersionId } })
+    await launchCreationCandidates([{ id, type: 'disy', position: creationPositionsBeside(source)[0], style: source.style ? { ...source.style } : undefined,
+      data: { kind: request.kind, director: directorSettingsFromRequest(receipt), title: `${request.model.name} · 原请求重生成`, body: request.kind === 'image' ? request.prompt : '', promptText: request.prompt, creationRequest: receipt, generationSourceNodeId: source.id, comparisonGroupId: `replay-${receipt.id}`, comparisonState: 'pending', status: '等待原请求重生成' } }], source.id)
+  }
+
+  const exportCreationDelivery = async (nodeIds: string[]) => {
+    const selected = nodesWithGroupChildren(nodes, nodeIds).filter(node => node.data.kind !== 'group')
+    if (!selected.length) throw new Error('请选择交付节点')
+    const entries: DeliveryEntry[] = [], manifest: unknown[] = []
+    for (const [index, node] of selected.entries()) {
+      const request = node.data.creationRequest
+      const prefix = deliveryName(`${String(index + 1).padStart(3, '0')}-${node.data.title}-${request?.model.name || 'local'}-${node.data.activeImageVariantId ?? node.data.activeVideoVariantId ?? node.data.activeTextVersionId ?? 'current'}`)
+      let fileName: string
+      if (node.data.kind === 'text') { fileName = `${prefix}.txt`; entries.push({ name: fileName, blob: new Blob([node.data.body], { type: 'text/plain;charset=utf-8' }) }) }
+      else {
+        const mediaId = node.data.kind === 'video' ? node.data.videoMediaId : node.data.imageMediaId
+        const stored = mediaId ? await loadHistoryMedia(mediaId) : undefined
+        const blob = stored?.blob ?? (node.data.kind === 'video' ? (await readVideoNodeResult(node.data)).blob : node.data.imageUrl ? await readImageSourceBlob(node.data.imageUrl) : undefined)
+        if (!blob) throw new Error(`${node.data.title} 没有可交付结果，请取消选择后重试`)
+        fileName = node.data.kind === 'video' ? `${prefix}.${videoFileExtension(blob, node.data.fileName)}` : imageFileName(prefix, node.data.imageUrl || '', blob.type)
+        entries.push({ name: fileName, blob })
+      }
+      manifest.push({ nodeId: node.id, title: node.data.title, fileName, request, assetBrief: assetBriefForNode(node), documentSource: node.data.documentSource })
+    }
+    entries.push({ name: 'manifest.json', blob: new Blob([JSON.stringify({ format: 'disylab-delivery', version: 1, createdAt: new Date().toISOString(), items: manifest }, null, 2)], { type: 'application/json' }) })
+    await triggerBlobDownload(await deliveryZip(entries), `DisyLab-delivery-${Date.now()}.zip`)
+    setToastMessage(`已打包 ${selected.length} 个节点及来源清单`)
+  }
+
+  const downloadCreationSelection = () => {
+    void exportCreationDelivery(selectedNodeIds).catch(error => setToastMessage(error instanceof Error ? error.message : '打包下载失败'))
+  }
+
+  const uploadNodeImageToHfsy = async (nodeId: string) => {
+    const node = nodes.find(item => item.id === nodeId)
+    if (!node?.data.imageUrl) { setToastMessage('此节点没有可上传的图片'); return }
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    const hosted = node.data.hfsyHostedImage
+    const current = hosted && (!hosted.expiresAt || Date.parse(hosted.expiresAt) > Date.now() + 60_000) && (node.data.imageMediaId ? hosted.mediaId === node.data.imageMediaId : hosted.sourceUrl === node.data.imageUrl)
+    let url = current ? hosted.url : undefined
+    if (!url) {
+      const preferredId = node.data.creationRequest?.model.connectionId || node.data.imageModelConnectionId || apiSettings.selectedImageModel?.connectionId
+      const connections = useDisyStore.getState().apiSettings.connections.filter(connection => isConnectionUsable(connection) && resolveProviderLabel(connection.baseUrl) === 'HFSY')
+      const connection = connections.find(item => item.id === preferredId) || connections[0]
+      if (!connection) { setToastMessage('请先在 API 设置中连接 HFSY，再上传到官方图床'); return }
+      const taskKey = `image-hosting:${nodeId}`
+      const controller = beginGenerationTask(taskKey)
+      if (!controller) return
+      try {
+        const media = node.data.imageMediaId ? await loadHistoryMedia(node.data.imageMediaId) : undefined
+        const uploaded = await uploadHfsyImageWithFallback(connection, media?.blob ?? node.data.imageUrl, controller.signal, node.data.fileName, () => setToastMessage('官方图床暂时不可用，正在切换临时备用'))
+        url = uploaded.url
+        await patchCanvasNodesAtOrigin(origin, current => current.map(item => item.id === nodeId ? { ...item, data: { ...item.data, hfsyHostedImage: { url: uploaded.url, mediaId: node.data.imageMediaId, sourceUrl: node.data.imageUrl, uploadedAt: new Date().toISOString(), expiresAt: uploaded.expiresAt, hosting: uploaded.hosting } } } : item), true)
+      } catch (error) {
+        setToastMessage(controller.signal.aborted ? '已停止图床上传' : error instanceof GenerationRequestError ? error.detail : error instanceof Error ? error.message : '图床上传失败')
+        return
+      } finally { finishGenerationTask(taskKey) }
+    }
+    try { await navigator.clipboard.writeText(url); internalNodePastePreferredRef.current = false; setToastMessage('HFSY 图床链接已复制') }
+    catch { setToastMessage('图片已上传，链接已保存。可在节点“版本与来源”中再次复制') }
+  }
+
+  const importCreationDocument = async (file: File) => {
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    const position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+    const result = await readDocumentReference(file)
+    await appendCanvasGraphAtOrigin(origin, { id: `document-${crypto.randomUUID()}`, type: 'disy', position, style: { width: 420, height: 300 }, data: { kind: 'text', title: file.name, body: result.text, promptText: '', status: '文档参考', documentSource: { name: file.name, pages: result.pages, importedAt: new Date().toISOString() } } })
+    setToastMessage('文档已解析为文本节点，连接并勾选参考后参与生成')
+  }
+
+  const openGroupStoryboard = () => {
+    const owner = selectedGroupNode
+    if (!owner) return
+    const videos = nodesWithGroupChildren(nodes, [owner.id]).filter(isStoryboardMedia)
+    if (!videos.length) { setToastMessage('先将图片或视频节点加入这个组，再编辑分镜'); return }
+    if (!owner.data.storyboard) {
+      const board: Storyboard = { title: owner.data.title, shots: videos.sort((a,b) => a.position.x - b.position.x || a.position.y - b.position.y).map(storyboardShotFromMedia) }
+      updateNodeData(owner.id, { storyboard: board })
+    }
+    setActiveEditorNodeId(null); setActiveGenerationNodeId(null); setActiveVideoNodeId(null); setActiveAudioNodeId(null); setActiveImageNodeId(null)
+    setStoryboardEditorId(owner.id)
+  }
+  const mutateStoryboard = (boardId: string, change: (board: Storyboard) => Storyboard, changedShotId?: string) => {
+    const owner = nodes.find(node => node.id === boardId)
+    if (!owner?.data.storyboard) return
+    const changedShot = owner.data.storyboard.shots.find(shot => shot.id === changedShotId)
+    if (activeGenerationTaskKeys.has(`storyboard:${boardId}`) || changedShot && activeGeneratingNodeIds.has(storyboardVideoNodeId(changedShot)??'')) { setToastMessage('请先停止对应镜头或合成任务再编辑'); return }
+    try {
+      const board = change(owner.data.storyboard)
+      const shot = board.shots.find(item => item.id === changedShotId)
+      setNodes(current => current.map(node => node.id === boardId ? { ...node, data: { ...node.data, storyboard: board } } : shot && node.id === storyboardVideoNodeId(shot) ? { ...node, data: { ...node.data, title: shot.title, body: shot.prompt, promptText: shot.prompt, videoDuration: shot.seconds } } : node))
+    } catch (error) { setToastMessage(error instanceof Error ? error.message : '无法更新分镜') }
+  }
+  const addStoryboardShot = (boardId: string, existingId?: string) => {
+    const owner = nodes.find(node => node.id === boardId)
+    if (!owner?.data.storyboard || activeGenerationTaskKeys.has(`storyboard:${boardId}`)) return
+    const existing = nodes.find(node => node.id === existingId && isStoryboardMedia(node))
+    if (existingId && !existing || owner.data.storyboard.shots.some(shot => shot.nodeId === existingId)) return
+    const nodeId = existing?.id ?? `shot-video-${crypto.randomUUID()}`
+    const index = owner.data.storyboard.shots.length
+    const shot: StoryboardShot = existing ? storyboardShotFromMedia(existing) : { id: crypto.randomUUID(), nodeId, sourceKind:'video', title:`镜头 ${index+1}`,prompt:'',seconds:4,locked:false }
+    const video: CanvasNode = { id: nodeId, type: 'disy', style: getVideoNodeSize('16:9'), ...(owner.data.kind === 'group' ? { parentId: owner.id } : {}), position: owner.data.kind === 'group' ? { x: 32 + index * 340, y: 54 } : { x: owner.position.x + 480 + index * 340, y: owner.position.y }, data: { kind: 'video', title: shot.title, body: '', promptText: '', videoDuration: 4, videoAspectRatio: '16:9', videoResolution: '720p', videoGenerationMethod: 'text', status: '待生成', generationSourceNodeId: boardId } }
+    setNodes(current => [...current.map(node => node.id === boardId ? { ...node, data: { ...node.data, storyboard: { ...owner.data.storyboard!, shots: [...owner.data.storyboard!.shots, shot] } }, ...(node.data.kind === 'group' && !existing ? { style: { ...node.style, width: Math.max(Number(node.style?.width) || 0, 32 + (index + 1) * 340), height: Math.max(Number(node.style?.height) || 0, 360) } } : {}) } : node), ...(existing ? [] : [video])])
+    if (!existing) setEdges(current => [...current, { id: `edge-${crypto.randomUUID()}`, source: boardId, target: nodeId, type: 'luminous', data: { referenceSelected: false } }])
+  }
+  const openOrGenerateStoryboardShot = (boardId:string,shotId:string) => {
+    const owner=nodes.find(node=>node.id===boardId),shot=owner?.data.storyboard?.shots.find(item=>item.id===shotId)
+    if(!owner||!shot||shot.locked||activeGenerationTaskKeys.has(`storyboard:${boardId}`))return
+    if(shot.sourceKind!=='image'){
+      setStoryboardEditorId(undefined);setActiveGenerationNodeId(null);setActiveEditorNodeId(null);setActiveImageNodeId(null);setActiveVideoNodeId(shot.nodeId)
+      setNodes(current=>current.map(node=>({...node,selected:node.id===shot.nodeId})))
+      return
+    }
+    const source=nodes.find(node=>node.id===shot.nodeId)
+    if(!source||!isStoryboardMedia(source)){setToastMessage('原图片已不存在，请重新加入素材');return}
+    const existing=nodes.find(node=>node.id===shot.videoNodeId&&node.data.kind==='video')
+    const id=existing?.id??`shot-image-video-${crypto.randomUUID()}`
+    if(!existing){
+      const video:CanvasNode={id,type:'disy',position:creationPositionsBeside(source)[0],style:getVideoNodeSize('16:9'),selected:true,data:{kind:'video',director:inheritDirectorSettings(source.data,'video'),title:shot.title,body:shot.prompt,promptText:shot.prompt,status:'待生成',videoDuration:shot.seconds,videoAspectRatio:'16:9',videoResolution:'720p',videoGenerationMethod:'image',generationSourceNodeId:source.id}}
+      setNodes(current=>[...current.map(node=>({...node,selected:false,...(node.id===boardId?{data:{...node.data,storyboard:{...owner.data.storyboard!,shots:owner.data.storyboard!.shots.map(item=>item.id===shotId?{...item,videoNodeId:id}:item)}}}:{})})),video])
+      setEdges(current=>[...current,{id:`edge-${crypto.randomUUID()}`,source:source.id,target:id,type:'luminous',data:{referenceSelected:true}}])
+    }else setNodes(current=>current.map(node=>({...node,selected:node.id===id})))
+    setStoryboardEditorId(undefined);setActiveGenerationNodeId(null);setActiveEditorNodeId(null);setActiveImageNodeId(null);setActiveVideoNodeId(id)
+    setToastMessage('图片已作为视频参考，请确认模型与参数后生成')
+  }
+  const composeStoryboard = async (boardId: string) => {
+    const owner = nodes.find(node => node.id === boardId)
+    const board = owner?.data.storyboard ? { ...owner.data.storyboard, title: owner.data.title } : undefined
+    if (!owner || !board?.shots.length) throw new Error('请先添加镜头')
+    const shotNodes = board.shots.map(shot => nodes.find(node => node.id === storyboardVideoNodeId(shot) && node.data.kind === 'video'))
+    if (shotNodes.some(node => !node || !(node.data.videoMediaId || node.data.videoUrl))) throw new Error('请先将图片镜头转成视频，并确认每个镜头都有可播放的结果')
+    if (shotNodes.some(node => activeGeneratingNodeIds.has(node!.id))) throw new Error('请等待镜头生成完成后再合成')
+    const taskKey = `storyboard:${boardId}`
+    const controller = beginGenerationTask(taskKey)
+    if (!controller) throw new Error('已有任务正在运行，请稍后再试')
+    const origin = { projectId: activeProjectId, canvasId: activeCanvasId }
+    let editor: Awaited<ReturnType<typeof prepareFilmEditor>> | undefined
+    try {
+      editor = await prepareFilmEditor()
+      const clips = []
+      for (const [index, shot] of board.shots.entries()) {
+        controller.signal.throwIfAborted()
+        const node = shotNodes[index]!
+        const media = node.data.videoMediaId ? await loadHistoryMedia(node.data.videoMediaId) : undefined
+        const blob = media?.blob ?? (await readVideoNodeResult(node.data, controller.signal)).blob
+        clips.push({ blob, duration: shot.seconds })
+      }
+      const first = shotNodes[0]!
+      const ratio = first.data.videoAspectRatio && first.data.videoAspectRatio !== 'auto' ? first.data.videoAspectRatio : '16:9'
+      const result = await editFilmClips(clips, ratio, 720, editor, controller.signal, percent => setStoryboardCompositionProgress(Math.round(percent)))
+      const mediaId = `storyboard-result-${crypto.randomUUID()}`, createdAt = new Date().toISOString()
+      const fileName = `storyboard-${Date.now()}.${videoFileExtension(result.blob)}`
+      await saveHistoryMedia({ id: mediaId, blob: result.blob, fileName, createdAt })
+      const id = `storyboard-film-${crypto.randomUUID()}`
+      const receipt = creationRequest({ kind: 'video', prompt: board.title, resolvedPrompt: board.shots.map(shot => `${shot.title} · ${shot.seconds}s：${shot.prompt}`).join('\n\n'), origin: { ...origin, nodeId: id, sourceNodeId: boardId }, model: { connectionId: 'local', connectionName: '本地合成', id: 'local-film-editor', name: '本地视频合成' }, parameters: { aspectRatio: ratio, height: 720, seconds: result.duration }, references: shotNodes.map((node, index) => ({ kind: 'video', name: board.shots[index].title, nodeId: node!.id, mediaId: node!.data.videoMediaId, url: node!.data.videoUrl })) })
+      await appendCanvasGraphAtOrigin(origin, { id, type: 'disy', position: { x: owner.position.x + 480, y: owner.position.y + 320 }, data: { kind: 'video', title: `${board.title} · 成片`, body: receipt.resolvedPrompt, fileName, videoMediaId: mediaId, videoSource: 'generated', videoGeneratedAt: createdAt, videoDuration: result.duration, videoAspectRatio: ratio, generationSourceNodeId: owner.id, creationRequest: receipt, status: '已完成' } }, { id: `edge-${crypto.randomUUID()}`, source: boardId, target: id, type: 'luminous', data: { referenceSelected: false } })
+      setToastMessage(`分镜成片已保存到原画布 · ${result.duration.toFixed(1)} 秒`)
+    } finally {
+      await editor?.audio.close().catch(() => undefined)
+      setStoryboardCompositionProgress(null)
+      finishGenerationTask(taskKey)
+    }
+  }
+
+  creationActionsRef.current = {
+    history: id => { const node = nodes.find(item => item.id === id); if (node) openNodeOutputHistory(node) },
+    adopt: adoptCreationCandidate,
+    retry: id => { const candidate = nodes.find(node => node.id === id && node.data.comparisonState !== 'success'); if (candidate?.data.imageTaskId && candidate.data.kind === 'image') void recoverCreationImage(id); else if (candidate) void executeComparison([candidate]) },
+    discuss: id => addSelectedNodesToAgentConversation([id]),
+    stop: () => comparisonControllerRef.current?.abort(),
+    candidates: id => {
+      const group = nodes.filter(node => node.data.generationSourceNodeId === id && node.data.comparisonGroupId).at(-1)?.data.comparisonGroupId
+      const related = nodes.filter(node => node.data.comparisonGroupId === group && Boolean(group))
+      if (!related.length) { setToastMessage('在模型菜单中选好对比模型，再点击生成'); return }
+      setNodes(current => current.map(node => ({ ...node, selected: related.some(candidate => candidate.id === node.id) })))
+      void fitCanvas({ nodes: related.map(node => ({ id: node.id })), padding: .18, duration: reduceMotion ? 0 : 250 })
+    },
+  }
   const liveStorageReferences = () => [nodes, savedAssets, generationHistory, outputHistory, agentMessages, agentPlans, agentVideoPlans, agentTextPlans, agentReferences, agentPendingReferences, stylePresets]
   const cleanStorageMedia = async () => {
     if (storageCleaning || storageScanning || destructiveWorkspaceMutationBlocked()) return
@@ -14981,14 +15819,16 @@ function App() {
   const activeImagePrice = displayedActiveNodeImageModel
     ? providerPricesByConnection[displayedActiveNodeImageModel.connection.id]?.[displayedActiveNodeImageModel.model.id]
     : undefined
-  const activeImageCostLabel = activeImagePrice
-    ? formatProviderModelCost(activeImagePrice, activeImageGenerationCount, usdToCnyRate?.rate)
+  const activeImageCostLabel = activeGenerationNode?.data.comparisonEnabled
+    ? `${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 份 · 分别计费`
+    : activeImagePrice ? formatProviderModelCost(activeImagePrice, activeImageGenerationCount, usdToCnyRate?.rate)
     : null
   const activeTextPrice = selectedTextModel
     ? providerPricesByConnection[selectedTextModel.connection.id]?.[selectedTextModel.model.id]
     : undefined
-  const activeTextCostLabel = activeTextPrice
-    ? formatProviderModelCost(activeTextPrice, generationCount, usdToCnyRate?.rate)
+  const activeTextCostLabel = activeTextNode?.data.comparisonEnabled
+    ? `${activeTextNode.data.comparisonModelKeys?.length ?? 0} 份 · 分别计费`
+    : activeTextPrice ? formatProviderModelCost(activeTextPrice, generationCount, usdToCnyRate?.rate)
     : null
   const [agentPriceConnectionId, agentPriceModelId] = agentImageModelKey.split('::')
   const selectedAgentImageModel = enabledImageModels.find(({ connection, model }) => connection.id === agentPriceConnectionId && model.id === agentPriceModelId)
@@ -15110,7 +15950,11 @@ function App() {
       const linkedFrameRatio = (activeVideoNode.data.videoGenerationMethod === 'image' || activeVideoNode.data.videoGenerationMethod === 'frames')
         && (currentRatio === activeVideoCapabilities.defaultImageRatio
           || currentRatio === 'auto' && activeVideoModel && agentVideoFollowsFirstFrame(activeVideoModel.connection.baseUrl, activeVideoModel.model.id, activeVideoNode.data.videoGenerationMethod))
-      if (!linkedFrameRatio && !activeVideoCapabilities.ratios.includes(currentRatio)) patch.videoAspectRatio = activeVideoCapabilities.defaultRatio ?? activeVideoCapabilities.ratios[0]
+      // Preserve explicit old WAN ratios so preflight can ask for a new choice,
+      // instead of silently turning a user's 21:9 composition into 16:9.
+      const preserveWanRatio = activeVideoNode.data.videoAspectRatio && activeVideoModel
+        && resolveProviderLabel(activeVideoModel.connection.baseUrl) === 'HFSY' && /^wan-3\.0(?:-|$)/i.test(activeVideoModel.model.id)
+      if (!linkedFrameRatio && !activeVideoCapabilities.ratios.includes(currentRatio) && !preserveWanRatio) patch.videoAspectRatio = activeVideoCapabilities.defaultRatio ?? activeVideoCapabilities.ratios[0]
       if (currentDuration < activeVideoMinDuration || currentDuration > activeVideoMaxDuration || (activeVideoCapabilities.durations && !activeVideoCapabilities.durations.includes(currentDuration))) patch.videoDuration = activeVideoCapabilities.defaultDuration ?? activeVideoMinDuration
       if (activeHfsyLimits?.minImages && (activeVideoNode.data.videoGenerationMethod ?? 'text') === 'text') patch.videoGenerationMethod = 'reference'
     }
@@ -15126,6 +15970,7 @@ function App() {
     ? estimateApiYiVideoCost(activeVideoModel.model.id, activeVideoNode?.data.videoResolution ?? '720p', activeVideoNode?.data.videoDuration ?? 4, activeVideoGenerateCount, Boolean(activeVideoHasInputVideo))
     : null
   const activeVideoCost = activeVideoDocumentEstimate
+    ?? listedVideoCost(activeVideoModel?.model.metadata??(activeVideoModel&&resolveProviderLabel(activeVideoModel.connection.baseUrl)==='HFSY'?hfsyFixedWanMetadata(activeVideoModel.model.id):undefined),activeVideoNode?.data.videoDuration??4,activeVideoGenerateCount)
     ?? (activeVideoPrice
       ? activeVideoPrice.billing === 'fixed'
         ? {
@@ -15147,13 +15992,22 @@ function App() {
       }
     : null
 
+  const audioNodeActionsValue: React.ContextType<typeof AudioNodeActions> = {models:enabledAudioModels.map(({connection,model})=>({key:`${connection.id}::${model.id}`,name:model.name,provider:connection.name,model:model.id,badge:<ModelBrandBadge name={model.name}/>,information:<ModelInformation model={model} baseUrl={connection.baseUrl}/>,detail:modelKeyFacts(connection.baseUrl,model),defaultProtocol:model.audioProtocol||(apiProviderForBase(connection.baseUrl)?.id==='minimax'?'minimax':undefined)})),run:(id,fresh)=>{void runAudioNode(id,fresh)},cancel:id=>{generationTaskControllersRef.current.get(id)?.abort()},upload:(id,file)=>{void uploadAudioNode(id,file)},toVideo:id=>{void createVideoFromAudio(id)},settings:()=>openApiSettings()}
+  const activeAudioNode = nodes.find(node=>node.id===activeAudioNodeId&&node.selected&&node.data.kind==='audio')
+  const audioOutputMenu=Boolean(nodes.find(node=>node.id===nodeMenu?.connectionSourceId)?.data.kind==='audio')
+  const activeAudioModel=enabledAudioModels.find(({connection,model})=>connection.id+'::'+model.id===(activeAudioNode?.data.audio?.modelKey||enabledAudioModels[0]?.connection.id+'::'+enabledAudioModels[0]?.model.id))
+  const activeAudioPrice=activeAudioModel?providerPricesByConnection[activeAudioModel.connection.id]?.[activeAudioModel.model.id]:undefined
+  const audioListedPrice=activeAudioModel?.model.metadata?.price
+  const activeAudioCost=audioListedPrice?{label:audioListedPrice.unit==='request'?`约 ¥${audioListedPrice.amount.toFixed(2)}`:`¥${audioListedPrice.amount} / 秒`,title:'模型广场公开价格，实际费用以当前账号分组和厂商调用日志为准'}:{label:activeAudioPrice?(activeAudioPrice.billing==='fixed'?formatProviderModelCost(activeAudioPrice,1,usdToCnyRate?.rate):'按用量计费'):'按厂商计费',title:activeAudioPrice?formatProviderPriceTooltip(activeAudioPrice,usdToCnyRate?.rate):'该模型暂未提供公开价格，实际费用以厂商调用日志为准'}
+
   return (
+    <ReferenceAudioLibrary.Provider value={{sources:nodes.filter(node=>node.data.kind==='audio'&&(node.data.audio?.mediaId||node.data.audio?.sourceUrl)).map(node=>({id:node.id,name:node.data.title||node.data.audio?.fileName||'音频'})),add:importVideoReferenceAudio}}>
     <div ref={shellRef} className={`disy-shell ${mobileCanvasMode ? 'is-mobile-canvas' : ''} ${touchCanvasMode ? 'is-touch-canvas' : ''} ${isCanvasInteracting ? 'is-canvas-interacting' : ''} ${agentOpen ? 'has-agent-open' : ''} ${performanceModeActive ? 'is-performance-mode' : ''} ${isNodeDragging ? 'is-node-dragging' : ''}`}>
       <AnimatePresence>
         {projectHomeOpen && (
           <motion.section className="project-home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <header className="project-home-header">
-              <div className="project-home-brand"><img src="/logo-light-ui.png" alt="DisyLab" /></div>
+              <div className={`project-home-brand ${resolvedColorAppearance==='light'?'is-light':''}`}>{resolvedColorAppearance==='light'?<><img src="/disy-logo-ui.png" alt=""/><strong>DisyLab</strong></>:<img src="/logo-light-ui.png" alt="DisyLab"/>}</div>
               <nav><button className="is-active">设计</button></nav>
               <div className="project-home-actions">
                 <label className="project-home-search"><Search size={16} /><input value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} placeholder="搜索" /></label>
@@ -15280,14 +16134,16 @@ function App() {
               <NodeTextActivateContext.Provider value={activateTextNode}>
               <NodeTitleUpdateContext.Provider value={updateNodeTitle}>
               <NodeDataUpdateContext.Provider value={updateNodeData}>
+              <NodeCreationContext.Provider value={creationActions}>
               <NodeImageUploadContext.Provider value={uploadImageToNode}>
               <NodeVideoUploadContext.Provider value={uploadVideoToNode}>
+              <AudioNodeActions.Provider value={audioNodeActionsValue}>
               <NodeVideoRecoveryContext.Provider value={videoRecoveryContextValue}>
               <GroupCollapseContext.Provider value={setGroupCollapsed}>
               <NodeExtensionMenuContext.Provider value={openNodeExtensionMenu}>
           <ReactFlow
           key={`canvas-${activeProjectId}-${activeCanvasId}`}
-          nodes={nodes}
+          nodes={recreationPicking ? nodes.map(node => ({ ...node, selected: recreationPicking.selected.includes(node.id) })) : nodes}
           edges={renderedEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
@@ -15302,6 +16158,15 @@ function App() {
           onSelectionEnd={handleSelectionEnd}
           connectionLineType={ConnectionLineType.Bezier}
           onNodeClick={(_, node) => {
+            if (recreationPicking) {
+              const asset = recreationCanvasAssets([{ ...node, data: { ...node.data, title: getNodeDisplayTitle(node.data), videoUrl: node.data.kind === 'video' ? videoNodeSource(node.data) : undefined } }])[0]
+              if (!asset || asset.kind !== recreationPicking.kind) { setToastMessage(recreationPicking.kind === 'video' ? '请点击已生成或上传的原视频' : '请点击人物、场景、道具或产品图片'); return }
+              if (recreationPicking.excluded.includes(node.id)) { setToastMessage('这张图片已经添加过了'); return }
+              const already = recreationPicking.selected.includes(node.id)
+              if (!already && recreationPicking.kind === 'image' && recreationPicking.selected.length >= recreationPicking.limit) { setToastMessage(`本次最多还能添加 ${recreationPicking.limit} 张图片`); return }
+              setRecreationPicking(current => current ? { ...current, selected: current.kind === 'video' ? [node.id] : already ? current.selected.filter(id => id !== node.id) : [...current.selected, node.id] } : null)
+              return
+            }
             if (agentCanvasPicking) {
               const pickMode = agentCanvasPickModeRef.current
               const imageUrl = (node.data.kind === 'image' || node.data.kind === 'upload') ? node.data.imageUrl : undefined
@@ -15346,8 +16211,10 @@ function App() {
               }
               const hasTextReference = node.data.kind === 'text' && Boolean(node.data.body.trim())
               const hasImageReference = (node.data.kind === 'upload' || node.data.kind === 'image') && Boolean(node.data.imageUrl)
-              if (!hasTextReference && !hasImageReference) {
-                setToastMessage('请选择有内容的文本或已经上传/生成的图片')
+              const audioTarget=nodes.find(item=>item.id===canvasReferencePickerNodeId)?.data.kind==='audio'
+              const hasMediaReference=audioTarget&&(node.data.kind==='audio'&&Boolean(node.data.audio?.mediaId||node.data.audio?.sourceUrl)||node.data.kind==='video'&&Boolean(node.data.videoMediaId||node.data.videoUrl))
+              if (!hasTextReference && !hasImageReference && !hasMediaReference) {
+                setToastMessage(audioTarget?'请选择已有内容的文本、图片、视频或音频':'请选择有内容的文本或已经上传/生成的图片')
                 return
               }
               if (connectionCreatesCycle(node.id, canvasReferencePickerNodeId)) {
@@ -15393,6 +16260,7 @@ function App() {
             setActiveGenerationNodeId(!keepUploadedPreview && node.data.kind === 'image' && !isComicOutputImage ? node.id : null)
             const isLocalVideoAsset = node.data.kind === 'video' && (node.data.videoSource === 'local-upload' || (node.data.status === '已上传' && Boolean(node.data.videoUrl) && !node.data.videoMediaId && !node.data.videoGeneratedAt))
             setActiveVideoNodeId(!keepUploadedPreview && node.data.kind === 'video' && !isLocalVideoAsset ? node.id : null)
+            setActiveAudioNodeId(node.data.kind==='audio'?node.id:null)
             window.requestAnimationFrame(() => measureNodeOverlay(node.id))
           }}
           onNodeDragStart={(event, node) => {
@@ -15447,7 +16315,7 @@ function App() {
             altDragDuplicateRef.current = null
             if (reconcileNodeGroupMembership(node.id, node.position)) return
             dragStartPositionsRef.current.delete(node.id)
-            if (node.id === activeEditorNodeId || node.id === activeImageNodeId || node.id === activeGenerationNodeId || node.id === activeVideoNodeId) measureNodeOverlay(node.id)
+            if (node.id === activeAudioNodeId || node.id === activeEditorNodeId || node.id === activeImageNodeId || node.id === activeGenerationNodeId || node.id === activeVideoNodeId) measureNodeOverlay(node.id)
           }}
           onNodeContextMenu={openNodeContextMenu}
           onPaneContextMenu={openNodeMenu}
@@ -15495,6 +16363,16 @@ function App() {
               placeAssetOnCanvas(assetId, { x: flowPosition.x - 130, y: flowPosition.y - 110 })
               return
             }
+            const audioFiles = Array.from(event.dataTransfer.files).filter(isAudioFile)
+            if (audioFiles.length) {
+              event.preventDefault(); closeAllMenus()
+              const at = screenToFlowPosition({x:event.clientX,y:event.clientY})
+              for(const [index,file] of audioFiles.entries()) {
+                const id=createNode('audio',{x:at.x-192+(index%3)*420,y:at.y-108+Math.floor(index/3)*260})
+                if(id)void uploadAudioNode(id,file)
+              }
+              return
+            }
             const imageFiles = Array.from(event.dataTransfer.files).filter(isCanvasImageFile)
             const videoFiles = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('video/'))
             if (videoFiles.length) {
@@ -15512,6 +16390,7 @@ function App() {
             void addImageFiles(imageFiles, { x: flowPosition.x - 130, y: flowPosition.y - 110 })
           }}
           onPaneClick={() => {
+            if (recreationPicking) return
             setPerformanceMonitorOpen(false)
             if (clipSession) setClipSession(null)
             if (canvasReferencePickerNodeId || videoTextPickerNodeId) {
@@ -15529,21 +16408,20 @@ function App() {
             setActiveEditorNodeId(null)
             setActiveImageNodeId(null)
             setActiveGenerationNodeId(null)
-            setActiveVideoNodeId(null)
+            setActiveVideoNodeId(null); setActiveAudioNodeId(null)
             setExpandedEditorNodeId(null)
           }}
           onMoveStart={() => {
+            closeNodeMenu()
+            document.dispatchEvent(new Event('disy:canvas-viewport'))
             if (touchCanvasMode || isDesktopApp()) setIsCanvasInteracting(true)
           }}
           onMoveEnd={(_, viewport) => {
             canvasViewportRef.current = viewport
-            if (touchCanvasMode || isDesktopApp()) {
-              setCanvasZoom((current) => Math.abs(current - viewport.zoom) > 0.002 ? viewport.zoom : current)
-              setCanvasViewport((current) => Math.abs(current.x - viewport.x) > 0.25 || Math.abs(current.y - viewport.y) > 0.25
-                ? { x: viewport.x, y: viewport.y }
-                : current)
-              setIsCanvasInteracting(false)
-            }
+            setCanvasZoom(current=>Math.abs(current-viewport.zoom)>.002?viewport.zoom:current)
+            setCanvasViewport(current=>Math.abs(current.x-viewport.x)>.25||Math.abs(current.y-viewport.y)>.25?{x:viewport.x,y:viewport.y}:current)
+            window.requestAnimationFrame(() => measureNodeOverlay())
+            if(touchCanvasMode||isDesktopApp())setIsCanvasInteracting(false)
           }}
           onMove={(_, viewport) => {
             canvasViewportRef.current = viewport
@@ -15562,7 +16440,7 @@ function App() {
                   : current)
               })
             }
-            const activeOverlayNodeId = activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
+            const activeOverlayNodeId = activeAudioNodeId ?? activeImageNodeId ?? activeGenerationNodeId ?? activeVideoNodeId ?? activeEditorNodeId ?? selectedVideoOverlayNodeId
             const now = performance.now()
             const overlayMeasureInterval = performanceModeActive ? 48 : 32
             if (activeOverlayNodeId && !isNodeDragging && now - overlayMoveLastMeasureRef.current >= overlayMeasureInterval) {
@@ -15576,12 +16454,14 @@ function App() {
           zoomActivationKeyCode="Control"
           panOnScroll={!touchCanvasMode}
           panOnScrollMode={PanOnScrollMode.Vertical}
-          selectionOnDrag={!touchCanvasMode}
+          selectionOnDrag={!touchCanvasMode && !recreationPicking}
+          nodesDraggable={!recreationPicking}
+          nodesConnectable={!recreationPicking}
           panOnDrag={touchCanvasMode ? [0, 1] : [1]}
           deleteKeyCode={null}
           fitView
           fitViewOptions={{ padding: 0.2 }}
-          colorMode="dark"
+          colorMode={resolvedColorAppearance}
           proOptions={{ hideAttribution: true }}
           defaultEdgeOptions={{
             type: 'luminous',
@@ -15595,8 +16475,10 @@ function App() {
               </NodeExtensionMenuContext.Provider>
               </GroupCollapseContext.Provider>
               </NodeVideoRecoveryContext.Provider>
+              </AudioNodeActions.Provider>
               </NodeVideoUploadContext.Provider>
               </NodeImageUploadContext.Provider>
+              </NodeCreationContext.Provider>
               </NodeDataUpdateContext.Provider>
               </NodeTitleUpdateContext.Provider>
               </NodeTextActivateContext.Provider>
@@ -15608,9 +16490,7 @@ function App() {
         </ImageGenerationProgressContext.Provider>
         </ActiveGenerationNodesContext.Provider>
 
-        {/* Render outside ReactFlow's internal stacking context so node editors
-            and contextual toolbars can never cover the protected minimap. */}
-        <MiniMap
+        {showMinimap && <MiniMap
           key={`minimap-${activeProjectId}-${activeCanvasId}`}
           className="disy-minimap"
           position="bottom-left"
@@ -15622,7 +16502,7 @@ function App() {
           pannable
           zoomable
           ariaLabel="画布小地图，可拖拽导航"
-        />
+        />}
 
         <AnimatePresence>
           {imageTool && (() => {
@@ -15837,7 +16717,7 @@ function App() {
                 <header><div><span>{imageTool.mode === 'grid' ? <Grid3X3 size={17} /> : imageTool.mode === 'crop' ? <Crop size={17} /> : imageTool.mode === 'expand' ? <Expand size={17} /> : imageTool.mode === 'studio' ? <Lightbulb size={17} /> : imageTool.mode === 'color' ? <Palette size={17} /> : imageTool.mode === 'local-edit' ? <MessageCircle size={17} /> : <Scissors size={17} />}</span><div><strong>{imageTool.mode === 'grid' ? '宫格切分' : imageTool.mode === 'crop' ? '本地裁剪' : imageTool.mode === 'expand' ? '自由区域扩图' : imageTool.mode === 'studio' ? '打光' : imageTool.mode === 'color' ? '调色' : imageTool.mode === 'local-edit' ? '局部修改' : '局部修改'}</strong><small>{imageTool.mode === 'grid' ? '拖动辅助线定义每一张输出图片' : imageTool.mode === 'crop' ? '调整裁剪区域并保留原图，处理不消耗积分' : imageTool.mode === 'expand' ? '拖动画布边界，编辑画面延展提示词' : imageTool.mode === 'studio' ? '在左侧光场拖动光源，调整亮度、色温与轮廓光' : imageTool.mode === 'color' ? '实时预览基础影调与白平衡，确认后生成新版本' : imageTool.mode === 'local-edit' ? '点击图片标记需要调整的位置，最多 10 处' : ''}</small></div></div><button type="button" onClick={() => setImageTool(null)} aria-label="关闭"><X size={17} /></button></header>
                 <div className="image-tool-content">
                   <div className={`image-tool-stage mode-${imageTool.mode}${imageToolZoomable ? ' is-zoomable' : ''}${imageTool.mode === 'expand' ? ' is-pannable' : ''}`} ref={imageToolStageRef} onPointerDown={imageTool.mode === 'expand' ? startImageToolPan : undefined}>
-                    <div className="image-tool-image-plane" ref={imageToolPlaneRef} onPointerDown={addLocalEditMark} style={{ aspectRatio: imageTool.mode === 'expand' ? `${expandSize.width} / ${expandSize.height}` : `${imageToolSourceSize.width} / ${imageToolSourceSize.height}`, ...(imageTool.mode !== 'expand' ? { width: `min(100%, ${Math.max(1, Math.round(Math.max(160, Math.min(500, window.innerHeight - 250)) * imageToolSourceSize.width / Math.max(1, imageToolSourceSize.height)))}px)` } : {}), ...(imageToolZoomable ? { transform: `translate(${imageToolView.x}px, ${imageToolView.y}px) scale(${imageToolView.scale})` } : {}) }}>
+                    <div className="image-tool-image-plane" ref={imageToolPlaneRef} onPointerDown={addLocalEditMark} style={imageTool.mode === 'studio' ? undefined : { aspectRatio: imageTool.mode === 'expand' ? `${expandSize.width} / ${expandSize.height}` : `${imageToolSourceSize.width} / ${imageToolSourceSize.height}`, ...(imageTool.mode !== 'expand' ? { width: `min(100%, ${Math.max(1, Math.round(Math.max(160, Math.min(500, window.innerHeight - 250)) * imageToolSourceSize.width / Math.max(1, imageToolSourceSize.height)))}px)` } : {}), ...(imageToolZoomable ? { transform: `translate(${imageToolView.x}px, ${imageToolView.y}px) scale(${imageToolView.scale})` } : {}) }}>
                       <img src={imageTool.mode === 'local-edit' && showLocalEditResult && localEditResult ? localEditResult.url : sourceUrl} alt={imageTool.mode === 'local-edit' && showLocalEditResult && localEditResult ? '修改候选' : '编辑原图'} draggable={false} style={imageTool.mode === 'color' ? { filter: colorFilter } : undefined} />
                       {imageTool.mode === 'color' && <i className="color-temperature-overlay" style={{ backgroundColor: colorAdjustments.temperature >= 0 ? '#ff8a45' : '#69aaff', opacity: Math.abs(colorAdjustments.temperature) / 260, boxShadow: `inset 0 0 0 999px ${colorAdjustments.tint >= 0 ? 'rgba(224,72,190,' : 'rgba(62,194,120,'}${Math.abs(colorAdjustments.tint) / 420})` }} />}
                       {imageTool.mode === 'grid' && <>{gridGuides.vertical.map((guide, index) => renderGridGuide('vertical', guide, index))}{gridGuides.horizontal.map((guide, index) => renderGridGuide('horizontal', guide, index))}</>}
@@ -15907,9 +16787,12 @@ function App() {
         </AnimatePresence>
 
         <AnimatePresence>
-          {activeVideoNode && clipSession?.nodeId !== activeVideoNode.id && nodeOverlayRect && !isNodeDragging && (
-            <div className="image-node-editor-positioner video-node-editor-positioner" style={{ left: nodeEditorCenterX, top: nodeEditorTop, width: nodeEditorWidth }}>
-              <motion.section className={`image-node-editor video-floating-editor video-mode-${activeVideoNode.data.videoGenerationMethod || 'text'} nodrag nowheel ${videoParameterMenuOpen || videoModelMenuOpen ? 'is-parameter-open' : ''}`} style={{ height: Math.max(340, Math.min(680, activeVideoNode.data.videoEditorHeight ?? 340)) }} aria-label="Video node editor" initial={{ opacity: 0, y: 12, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} onPointerDown={(event) => { if (videoParameterMenuOpen && !(event.target as HTMLElement).closest('.video-parameter-control')) setVideoParameterMenuOpen(false); if (videoModelMenuOpen && !(event.target as HTMLElement).closest('.video-model-picker')) setVideoModelMenuOpen(false); event.stopPropagation() }} onClick={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+          {activeAudioNode && !projectHomeOpen && nodeOverlayRect && !isNodeDragging && <div className="image-node-editor-positioner audio-node-editor-positioner" style={{left:nodeEditorCenterX,top:nodeEditorTop,width:nodeEditorWidth}}><AudioNodeActions.Provider value={audioNodeActionsValue}><AudioNodeEditor key={activeAudioNode.id} id={activeAudioNode.id} body={activeAudioNode.data.body} audio={activeAudioNode.data.audio} busy={activeGeneratingNodeIds.has(activeAudioNode.id)} cost={activeAudioCost} modelBadge={<ModelBrandBadge name={activeAudioModel?.model.name||'Seed Audio'}/>} optimizeControl={renderPromptOptimizeControl(activeAudioNode.id)} onUploadReference={files=>void addAudioReferences(activeAudioNode.id,files)} references={edges.filter(edge=>edge.target===activeAudioNode.id&&edge.data?.referenceSelected!==false).flatMap(edge=>nodes.filter(node=>node.id===edge.source)).sort((a,b)=>['upload','image','video','audio','text'].indexOf(a.data.kind)-['upload','image','video','audio','text'].indexOf(b.data.kind)).map(node=>({id:node.id,name:getNodeDisplayTitle(node.data),kind:node.data.kind}))} onRemoveReference={id=>setEdges(current=>current.filter(edge=>!(edge.source===id&&edge.target===activeAudioNode.id)))} onPickCanvas={()=>{setCanvasReferencePickerNodeId(activeAudioNode.id);setToastMessage('请点击要引用的文本、图片、视频或音频节点')}} promptEditor={<AtomicPromptEditor value={activeAudioNode.data.body} references={[]} ariaLabel="音频提示词" placeholder={activeAudioNode.data.audio?.useCase==='music'?'描述音乐风格、情绪和节奏，例如：温暖轻快的咖啡店钢琴配乐':activeAudioNode.data.audio?.useCase==='effect'?'描述想要的声音，例如：木门缓慢推开的吱呀声':activeAudioNode.data.audio?.useCase==='voice'?'描述想要的音色，例如：温暖低沉的成年男声，语气自然放松':'输入要朗读的台词，也可以说明人物、情绪和语气'} onChange={body=>updateNodeData(activeAudioNode.id,{body})} onRemoveToken={(start,end)=>updateNodeData(activeAudioNode.id,{body:activeAudioNode.data.body.slice(0,start)+activeAudioNode.data.body.slice(end)})} onKeyDown={()=>{}}/>} onChange={patch=>updateNodeData(activeAudioNode.id,patch)}/></AudioNodeActions.Provider></div>}
+          {activeVideoNode && (!activeVideoNode.data.upscaleTask||activeVideoNode.data.upscaleTask.state==='ready') && clipSession?.nodeId !== activeVideoNode.id && nodeOverlayRect && !isNodeDragging && (
+            <div className={`image-node-editor-positioner video-node-editor-positioner ${expandedMediaEditorId === activeVideoNode.id ? 'is-media-expanded' : ''}`} style={{ left: nodeEditorCenterX, top: nodeEditorTop, width: nodeEditorWidth }}>
+              {expandedMediaEditorId === activeVideoNode.id && <div className="media-editor-backdrop" onPointerDown={event => { event.stopPropagation(); setExpandedMediaEditorId(null) }} />}
+              <motion.section className={`image-node-editor video-floating-editor video-mode-${activeVideoNode.data.videoGenerationMethod || 'text'} nodrag nowheel ${videoParameterMenuOpen || videoModelMenuOpen ? 'is-parameter-open' : ''}`} style={{ height: Math.max(340, Math.min(680, activeVideoNode.data.videoEditorHeight ?? 340)) }} aria-label="Video node editor" initial={{ opacity: 0, y: 12, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} onPointerDown={(event) => { if (videoParameterMenuOpen && !(event.target as HTMLElement).closest('.video-parameter-control')) setVideoParameterMenuOpen(false); if (videoModelMenuOpen && !(event.target as HTMLElement).closest('.video-model-picker')) setVideoModelMenuOpen(false); event.stopPropagation() }} onClick={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} transition={{ duration: reduceMotion ? 0 : .28, ease: [.22, 1, .36, 1] }}>
+                <DirectorControls key={activeVideoNode.id} kind="video" value={inheritDirectorSettings(activeVideoNode.data)} onChange={director => updateNodeData(activeVideoNode.id, { director })} expanded={expandedMediaEditorId === activeVideoNode.id} onExpand={() => setExpandedMediaEditorId(current => current === activeVideoNode.id ? null : activeVideoNode.id)} />
                   <div
                     className={`image-editor-reference-row reference-drop-zone ${referenceDropTargetNodeId === activeVideoNode.id ? 'is-drop-active' : ''}`}
                     onDragEnter={(event) => handleReferenceDragOver(event, activeVideoNode.id)}
@@ -16094,7 +16977,7 @@ function App() {
                       }
                       if (event.key === 'Escape') {
                         if (videoMentionOpen) setVideoMentionOpen(false)
-                        else setActiveVideoNodeId(null)
+                        else setActiveVideoNodeId(null); setActiveAudioNodeId(null)
                       }
                     }}
                   />
@@ -16115,13 +16998,14 @@ function App() {
                   </AnimatePresence>
                 </div>
                 <footer className="image-editor-footer">
-                  {enabledVideoModels.length ? <div className="video-model-picker"><button type="button" className="editor-model-empty video-model-select" onClick={() => setVideoModelMenuOpen((open) => !open)}><ModelBrandBadge name={formatVideoModelName(activeVideoModel?.model.name || activeVideoNode.data.videoModelName || '')} video /><span>{formatVideoModelName(activeVideoNode.data.videoModelName || enabledVideoModels[0]?.model.name || '选择视频模型')}</span></button>{videoModelMenuOpen && <div className="video-model-menu"><header><span>视频模型</span><button type="button" className="video-model-settings" title="打开 API 设置" aria-label="打开 API 设置" onClick={(event) => { event.stopPropagation(); setVideoModelMenuOpen(false); openApiSettings() }}><Settings2 size={13} /></button></header>{videoModelProviderGroups.map((group) => <div className="video-model-provider-group" key={group.key}>{groupVideoModelsByProvider && <div className="video-model-provider"><span>{group.label}</span><small>{group.items.length} 个模型</small></div>}{group.items.map(({ connection, model }) => { const selected = (activeVideoNode.data.videoModelId || enabledVideoModels[0]?.model.id) === model.id && (activeVideoNode.data.videoModelConnectionId || enabledVideoModels[0]?.connection.id) === connection.id; return <div className="video-model-option-wrap" key={`${connection.id}-${model.id}`}><button type="button" className={selected ? 'is-selected' : ''} onClick={() => { const defaults = getVideoModelCapabilities(`${model.id} ${model.name}`, connection.baseUrl); const imageBased = (activeVideoNode.data.videoGenerationMethod ?? 'text') !== 'text'; updateNodeData(activeVideoNode.id, { videoModelConnectionId: connection.id, videoModelId: model.id, videoModelName: model.name, ...(defaults.defaultDuration ? { videoDuration: defaults.defaultDuration } : {}), ...(imageBased && defaults.defaultImageRatio ? { videoAspectRatio: defaults.defaultImageRatio } : defaults.defaultRatio ? { videoAspectRatio: defaults.defaultRatio } : {}), ...(defaults.defaultResolution ? { videoResolution: defaults.defaultResolution } : {}), ...(typeof defaults.defaultGenerateAudio === 'boolean' ? { videoGenerateAudio: defaults.defaultGenerateAudio } : {}), ...(/minimax[-_ ]?h3/i.test(`${model.id} ${model.name}`) ? { videoGenerationMethod: 'text' as const } : {}) }); setVideoTextPickerNodeId(null); setVideoModelMenuOpen(false) }}><ModelBrandBadge name={formatVideoModelName(model.name)} video /><span><strong>{formatVideoModelName(model.name)}</strong></span>{selected && <Check size={13} />}</button></div> })}</div>)}</div>}</div> : <button type="button" className="editor-model-empty video-model-select video-model-configure" onClick={openApiSettings}><ModelBrandBadge name="seedance" video /><span>配置并启用视频模型</span></button>}
+                  {enabledVideoModels.length ? <div className="video-model-picker"><button type="button" className="editor-model-empty video-model-select" onClick={() => setVideoModelMenuOpen((open) => !open)}><ModelBrandBadge name={formatVideoModelName(activeVideoModel?.model.name || activeVideoNode.data.videoModelName || '')} video /><span>{formatVideoModelName(activeVideoNode.data.videoModelName || enabledVideoModels[0]?.model.name || '选择视频模型')}</span></button>{videoModelMenuOpen && <div ref={mediaModelMenuRef} popover="manual" data-align="start" className="video-model-menu anchored-popover"><header><span>视频模型</span><button type="button" className="video-model-settings" title="打开 API 设置" aria-label="打开 API 设置" onClick={(event) => { event.stopPropagation(); setVideoModelMenuOpen(false); openApiSettings() }}><Settings2 size={13} /></button></header>{videoModelProviderGroups.map((group) => <div className="video-model-provider-group" key={group.key}>{groupVideoModelsByProvider && <div className="video-model-provider"><span>{group.label}</span><small>{group.items.length} 个模型</small></div>}{group.items.map(({ connection, model }) => { const selected = (activeVideoNode.data.videoModelId || enabledVideoModels[0]?.model.id) === model.id && (activeVideoNode.data.videoModelConnectionId || enabledVideoModels[0]?.connection.id) === connection.id; return <div className="video-model-option-wrap" key={`${connection.id}-${model.id}`}><button type="button" className={selected ? 'is-selected' : ''} onClick={() => { const defaults = getVideoModelCapabilities(`${model.id} ${model.name}`, connection.baseUrl); const imageBased = (activeVideoNode.data.videoGenerationMethod ?? 'text') !== 'text'; updateNodeData(activeVideoNode.id, { videoModelConnectionId: connection.id, videoModelId: model.id, videoModelName: model.name, ...(defaults.defaultDuration ? { videoDuration: defaults.defaultDuration } : {}), ...(imageBased && defaults.defaultImageRatio ? { videoAspectRatio: defaults.defaultImageRatio } : defaults.defaultRatio ? { videoAspectRatio: defaults.defaultRatio } : {}), ...(defaults.defaultResolution ? { videoResolution: defaults.defaultResolution } : {}), ...(typeof defaults.defaultGenerateAudio === 'boolean' ? { videoGenerateAudio: defaults.defaultGenerateAudio } : {}), ...(/minimax[-_ ]?h3/i.test(`${model.id} ${model.name}`) ? { videoGenerationMethod: 'reference' as const } : {}) }); setVideoTextPickerNodeId(null); setVideoModelMenuOpen(false) }}><ModelBrandBadge name={formatVideoModelName(model.name)} video /><span><strong>{formatVideoModelName(model.name)}</strong><small className="model-introduction" title={modelIntroduction(model)}>{modelKeyFacts(connection.baseUrl, model)}</small></span>{selected && <Check size={13} />}</button><ModelInformation model={model} baseUrl={connection.baseUrl} /></div> })}</div>)}</div>}</div> : <button type="button" className="editor-model-empty video-model-select video-model-configure" onClick={openApiSettings}><ModelBrandBadge name="seedance" video /><span>配置并启用视频模型</span></button>}
                   <div className="image-editor-options video-editor-options">
                     {renderPromptOptimizeControl(activeVideoNode.id)}
                     <div className="video-parameter-control">
                       <AnimatePresence>
                         {videoParameterMenuOpen && <motion.div ref={parameterMenuRef} popover="auto" role="dialog" aria-label="节点视频参数" className="video-parameter-menu anchored-popover" initial={{ opacity: 0, y: 8, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, scale: .97 }}>
                           <header><strong>视频参数</strong><button type="button" aria-label="关闭视频参数" onClick={() => setVideoParameterMenuOpen(false)}><X size={13} /></button></header>
+                          {activeVideoModel && <ModelReferenceSpecs baseUrl={activeVideoModel.connection.baseUrl} model={activeVideoModel.model.id}/>}
                           {activeVideoModel && <ModelSpecsCard
                             key={`${activeVideoModel.connection.id}:${activeVideoModel.model.id}`}
                             name={formatVideoModelName(activeVideoModel.model.name)}
@@ -16195,19 +17079,21 @@ function App() {
                                     className={`${selected ? 'is-selected' : ''} ${!available ? 'is-disabled' : ''}`}
                                     title={!available ? `${option.label} 在当前线路不可用` : undefined}
                                     onClick={() => updateNodeData(activeVideoNode.id, { videoAspectRatio: option.value })}>
-                                    <span className="ratio-shape" style={{ aspectRatio: `${option.width} / ${option.height}` }} />
+                                    <span className="ratio-shape" data-auto={option.value === 'auto'} aria-hidden="true" style={{ aspectRatio: `${option.width} / ${option.height}` }} />
                                     <small>{option.value === 'auto' ? '自适应' : option.label}</small>
                                   </button>
                                 })}
                               </div>
                             </>}
                           </section>}
-                          {activeHfsyVideo && (activeHfsyLimits?.audios || activeHfsySeedance) && activeVideoMode !== 'text' && !followsSeedanceFirstFrame && (
+                          {activeVideoModel && videoAudioRules(activeVideoModel.connection.baseUrl,activeVideoModel.model.id) && activeVideoMode !== 'text' && !followsSeedanceFirstFrame && (
                             <VideoReferenceAudioField
                               key={`${activeVideoNode.id}:${activeVideoModel?.model.id}`}
                               value={activeVideoNode.data.videoReferenceAudioLinks ?? ''}
-                              limit={activeHfsyLimits?.audios}
-                              assetOnly={activeHfsySeedance}
+                              limit={videoAudioRules(activeVideoModel.connection.baseUrl,activeVideoModel.model.id)?.count}
+                              assetOnly={false}
+                              modelKey={`${activeVideoModel.connection.id}::${activeVideoModel.model.id}`}
+                              ruleText={audioReferenceRuleText(videoAudioRules(activeVideoModel.connection.baseUrl,activeVideoModel.model.id)!)}
                               onChange={(videoReferenceAudioLinks) => updateNodeData(activeVideoNode.id, { videoReferenceAudioLinks })}
                             />
                           )}
@@ -16256,7 +17142,7 @@ function App() {
         </AnimatePresence>
 
         <AnimatePresence>
-          {(canvasReferencePickerNodeId || videoTextPickerNodeId) && (
+          {(canvasReferencePickerNodeId || videoTextPickerNodeId || recreationPicking) && (
             <motion.div
               className="canvas-reference-picker-pill nodrag nowheel"
               role="status"
@@ -16265,15 +17151,19 @@ function App() {
               exit={{ opacity: 0 }}
             >
               <Focus size={14} />
-              <strong>{videoTextPickerNodeId ? '从画布选择文本节点' : '从画布选择参考'}</strong>
+              <strong>{recreationPicking ? recreationPicking.kind === 'video' ? '点击画布上的原视频' : '点击画布图片，可连续选择多张' : videoTextPickerNodeId ? '从画布选择文本节点' : '从画布选择参考'}</strong>
               <span />
-              <button type="button" onClick={() => { setCanvasReferencePickerNodeId(null); setVideoTextPickerNodeId(null) }}>退出</button>
+              {recreationPicking && <><small>已选 {recreationPicking.selected.length}{recreationPicking.kind === 'image' ? ` / ${recreationPicking.limit} 张` : ' 段'}</small><button type="button" disabled={!recreationPicking.selected.length} onClick={() => {
+                const selected = new Set(recreationPicking.selected)
+                finishRecreationPick(recreationCanvasAssets(canvasGraphRef.current.nodes.filter(node => selected.has(node.id)).map(node => ({ ...node, data: { ...node.data, title: getNodeDisplayTitle(node.data), videoUrl: node.data.kind === 'video' ? videoNodeSource(node.data) : undefined, mediaSourceUrl: node.data.mediaSourceUrl || (node.data.videoMediaId ? generationHistory.find(record => record.kind === 'video' && record.mediaId === node.data.videoMediaId)?.sourceUrl : undefined) } }))).sort((a,b) => recreationPicking.selected.indexOf(a.nodeId)-recreationPicking.selected.indexOf(b.nodeId)))
+              }}>选好了，使用素材</button></>}
+              <button type="button" onClick={() => { setCanvasReferencePickerNodeId(null); setVideoTextPickerNodeId(null); if (recreationPicking) finishRecreationPick(null) }}>{recreationPicking ? '取消' : '退出'}</button>
             </motion.div>
           )}
         </AnimatePresence>
 
         <AnimatePresence>
-          {selectionToolbarAllowed && selectionToolbarRect && selectedNodeIds.length > 0 && (
+          {!recreationPicking && selectionToolbarAllowed && selectionToolbarRect && selectedNodeIds.length > 0 && (
             <motion.div
               ref={selectionToolbarRef}
               className={`selection-action-toolbar nowheel ${selectedGroupNode ? 'is-group-toolbar' : ''}`}
@@ -16388,10 +17278,11 @@ function App() {
                     <span>{batchExecutionUi.running ? `执行中 · ${batchExecutionUi.remaining}` : batchExecutionUi.pendingReview ? `审核后继续 · ${batchExecutionUi.remaining}` : '批量执行'}</span>
                   </button>
                   <span className="selection-toolbar-divider" />
+                  {(selectedGroupNode.data.storyboard || nodesWithGroupChildren(nodes, [selectedGroupNode.id]).some(isStoryboardMedia)) && <button type="button" onClick={openGroupStoryboard}><Film size={15} /><span>分镜</span></button>}
                   <button type="button" onClick={ungroupSelectedNode}>
                     <Unlink2 size={15} /><span>解组</span>
                   </button>
-                  <button type="button" aria-label="整组下载" title="整组下载" onClick={() => void downloadSelectedImages()}>
+                  <button type="button" aria-label="整组打包下载" title="打包下载组内结果及来源清单" onClick={downloadCreationSelection}>
                     <Download size={15} />
                   </button>
                   <button type="button" onClick={saveSelectedNodesToAssets}>
@@ -16400,7 +17291,7 @@ function App() {
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={addSelectedNodesToAgentConversation}>
+                  <button type="button" onClick={() => addSelectedNodesToAgentConversation()}>
                     <MessageCircle size={15} /><span>加入对话</span>
                   </button>
                   <button className="is-batch-action" type="button" disabled={batchExecutionUi.running} onClick={() => void runBatchExecution()} title={batchExecutionUi.pendingReview ? '确认当前节点结果后继续执行工具流' : '执行选区中的可生成节点'}>
@@ -16410,8 +17301,8 @@ function App() {
                   <button type="button" onClick={groupSelectedNodes}>
                     <Box size={15} /><span>打组</span>
                   </button>
-                  <button type="button" aria-label="下载选中图片" title="下载" onClick={() => void downloadSelectedImages()}>
-                    <Download size={15} /><span>下载</span>
+                  <button type="button" aria-label="打包下载选中结果" title="打包下载结果及来源清单" onClick={downloadCreationSelection}>
+                    <Download size={15} /><span>打包下载</span>
                   </button>
                   <button type="button" onClick={saveSelectedNodesToAssets}>
                     <Library size={15} /><span>加入资产库</span>
@@ -16422,6 +17313,30 @@ function App() {
           )}
         </AnimatePresence>
 
+        {storyboardEditorId && (() => {
+          const owner = nodes.find(node => node.id === storyboardEditorId)
+          if (!owner?.data.storyboard) return null
+          const busy = activeGenerationTaskKeys.has(`storyboard:${owner.id}`)
+          return <div className="image-node-editor-positioner storyboard-sequence-positioner" style={storyboardPanelPlacement(storyboardViewport,{x:selectionToolbarRect?.left??storyboardViewport.width/2,y:selectionToolbarRect?.top??70})}>
+            <StoryboardSequence board={{ ...owner.data.storyboard, title: owner.data.title }} busy={busy} progress={storyboardCompositionProgress} runningIds={activeGeneratingNodeIds} availableIds={new Set(nodes.map(node => node.id))} videoSources={new Map(nodes.filter(node => node.data.kind === 'video' && (node.data.videoMediaId || node.data.videoUrl)).map(node => [node.id, { mediaId: node.data.videoMediaId, url: node.data.videoUrl }]))}
+              onChange={(id, patch) => mutateStoryboard(owner.id, board => changeStoryboardShot(board, id, patch), id)}
+              onMove={(id, direction) => mutateStoryboard(owner.id, board => moveStoryboardShot(board, id, direction))}
+              onRemove={id => mutateStoryboard(owner.id, board => removeStoryboardShot(board, id), id)}
+              onAdd={() => addStoryboardShot(owner.id)}
+              onSync={()=>{const existing=nodesWithGroupChildren(nodes,[owner.id]).filter(node=>isStoryboardMedia(node)&&!owner.data.storyboard!.shots.some(shot=>shot.nodeId===node.id||shot.videoNodeId===node.id));if(!existing.length){setToastMessage('组内素材已全部加入序列');return}updateNodeData(owner.id,{storyboard:{...owner.data.storyboard!,shots:[...owner.data.storyboard!.shots,...existing.map(storyboardShotFromMedia)]}})}}
+              imageSources={new Map(nodes.filter(node=>['image','upload'].includes(node.data.kind)&&node.data.imageUrl).map(node=>[node.id,node.data.imageUrl!]))}
+              availableMedia={nodes.filter(node=>isStoryboardMedia(node)&&!owner.data.storyboard!.shots.some(shot=>shot.nodeId===node.id||shot.videoNodeId===node.id)).map(node=>({value:node.id,label:node.data.title,detail:node.data.kind==='video'?'视频镜头':'图片分镜'}))}
+              onAddExisting={id=>addStoryboardShot(owner.id,id)}
+              onGenerate={id=>openOrGenerateStoryboardShot(owner.id,id)}
+              onContinue={id=>void captureVideoFrame(id,'last',true,owner.id)}
+              onEditVideo={id=>{setStoryboardEditorId(undefined);void openClipStudio(id)}}
+              onLocate={id => { const position = getInternalNode(id)?.internals.positionAbsolute; if (position) void setCenter(position.x + 160, position.y + 100, { zoom: Math.max(canvasZoom,.8), duration: reduceMotion ? 0 : 250 }) }}
+              onCompose={() => void composeStoryboard(owner.id).catch(error => setToastMessage(error instanceof Error ? error.message : '合成失败'))}
+              onStop={() => generationTaskControllersRef.current.get(`storyboard:${owner.id}`)?.abort()}
+              onClose={() => setStoryboardEditorId(undefined)} />
+          </div>
+        })()}
+
         {nodes.length === 0 && (
           <motion.section
             className="empty-canvas-state"
@@ -16431,7 +17346,7 @@ function App() {
           >
             <AnimatePresence initial={false}>
               {!agentOpen && <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}><WelcomeAgentComposer
-                textModels={enabledTextModels.map(({ connection, model }) => ({ key: `${connection.id}::${model.id}`, name: formatModelDisplayName(model.name), connectionName: connection.name }))}
+                textModels={enabledTextModels.map(({ connection, model }) => ({ key: `${connection.id}::${model.id}`, name: formatModelDisplayName(model.name), connectionName: connection.name, description: modelIntroduction(model).slice(0, 160) }))}
                 imageModels={enabledImageModels.map(({ connection, model }) => ({ key: `${connection.id}::${model.id}`, name: formatImageModelName(model.name), connectionName: connection.name }))}
                 videoModels={enabledVideoModels.map(({ connection, model }) => ({ key: `${connection.id}::${model.id}`, name: formatVideoModelName(model.name), connectionName: getVideoModelProviderLabel(connection.baseUrl) }))}
                 textModelKey={agentTextModelKey}
@@ -16485,6 +17400,11 @@ function App() {
           </motion.section>
         )}
 
+        <input ref={documentInputRef} className="image-file-input" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.json" aria-label="导入文档参考" onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void importCreationDocument(file).catch(error => setToastMessage(error instanceof Error ? error.message : '文档解析失败'))
+        }} />
         <input
           ref={imageInputRef}
           className="image-file-input"
@@ -16542,6 +17462,7 @@ function App() {
         />
 
         <div className="canvas-navigation" aria-label="画布导航和缩放">
+          <button type="button" className={showMinimap ? 'is-active' : ''} aria-label={showMinimap ? '关闭小地图' : '打开小地图'} title={showMinimap ? '关闭小地图' : '打开小地图'} aria-pressed={showMinimap} onClick={() => setShowMinimap(visible => !visible)}><MapIcon size={16} /></button>
           <button
             className={showGrid ? 'is-active' : ''}
             aria-label={showGrid ? '隐藏网格' : '显示网格'}
@@ -17108,30 +18029,10 @@ function App() {
           </motion.section>}
         </AnimatePresence>
 
-        <button
-          type="button"
-          className={`toolbox-launcher ${toolboxOpen ? 'is-active' : ''}`}
-          aria-label="打开文件工具箱"
-          aria-expanded={toolboxOpen}
-          data-tooltip="文件工具箱"
-          onClick={toolboxOpen ? closeToolbox : openToolbox}
-        >
-          <BriefcaseBusiness size={18} />
-        </button>
-
+        <CanvasUtilities onToolbox={openToolbox} onHelp={() => setHelpOpen(true)} />
         <Suspense fallback={null}>
           {toolboxLoaded && <ToolboxPanel open={toolboxOpen} onClose={closeToolbox} />}
         </Suspense>
-
-        <button
-          type="button"
-          className="help-launcher"
-          aria-label="打开快捷键大全和使用指南"
-          data-tooltip="快捷键大全 · 使用指南"
-          onClick={() => setHelpOpen(true)}
-        >
-          <CircleHelp size={21} />
-        </button>
 
         <AnimatePresence>
           {helpOpen && (
@@ -17205,6 +18106,7 @@ function App() {
                 startSkillAuthoring={openAgentSkillAuthoring}
                 onSkillAuthoringStarted={() => setOpenAgentSkillAuthoring(false)}
                 onAttachSkill={openSkillConversation}
+                onVideoRecreation={(brief, references) => { void openVideoRecreation(undefined, brief, references) }}
                 onRemoveSkill={() => setAgentSkillSelections((current) => {
                   const next = { ...current }
                   delete next[agentConversationId]
@@ -17222,7 +18124,7 @@ function App() {
                   const choices = { imageModels, videoModels, imageModelKey, videoModelKey }
                   if ('issue' in models) return { ...choices, issue: models.issue, settings: models.settings }
                   const { images, videos } = filmRequestCounts(skill, Number(plan.values.duration), models.profile, plan.values)
-                  return { ...choices, summary: `${plan.values.duration} 秒 · ${plan.values.ratio} · ${models.profile.resolution}`, cost: `预计生成 ${images} 张图、${videos} 段视频，按模型计费。${skill.slug === 'cartoon-ad' ? '每张分镜有 9 格，每段视频配 1 张首帧。' : ''}` }
+                  return { ...choices, summary: `${plan.values.duration} 秒 · ${plan.values.ratio} · ${models.profile.resolution}`, cost: plan.nodeId ? '沿用已保存的制作流程与素材，继续前会核对原任务。' : `预计生成 ${images} 张确认图、${videos} 条${skill.slug === 'cartoon-ad' ? '完整' : ''}视频，按模型计费。${skill.slug === 'cartoon-ad' ? '先确认角色与分镜，再一次生成整段；预览图不会逐张拼接成片。' : ''}` }
                 }}
                 onFilmModelChange={(id, kind, key) => setAgentMessages((current) => current.map((message) => message.id === id && message.filmPlan && !message.filmPlan.nodeId
                   ? { ...message, filmPlan: { ...message.filmPlan, [kind === 'image' ? 'imageModelKey' : 'videoModelKey']: key } } : message))}
@@ -17244,9 +18146,21 @@ function App() {
                 messages={agentMessages}
                 plans={agentPlans}
                 videoPlans={agentVideoPlans}
+                getVideoTaskWait={nodeId => {
+                  const data = nodes.find(node => node.id === nodeId)?.data
+                  if (!data || data.kind !== 'video') return undefined
+                  const pending = data.pendingVideoResults?.at(-1)
+                  if (data.videoMediaId && !pending && !activeGenerationTaskKeys.has(nodeId)) return undefined
+                  const binding = pending?.binding || data.videoResultBinding
+                  const connection = apiSettings.connections.find(item => item.id === (binding?.connectionId || data.videoModelConnectionId))
+                  return { submittedAt: pending?.submittedAt || data.videoTaskSubmittedAt || data.pendingCreationRequest?.createdAt,
+                    taskId: pending?.taskId || data.videoTaskId, resultUrl: pending?.sourceUrl || (!data.videoMediaId ? publicImageSourceUrl(data.videoUrl) : undefined), consoleUrl: connection && videoTaskConsoleUrl(connection.baseUrl) }
+                }}
                 textPlans={agentTextPlans}
                 references={agentReferences}
                 pendingReferences={agentPendingReferences}
+                pendingTextNodes={agentPendingTextNodes}
+                onPendingTextNodesConsumed={() => setAgentPendingTextNodes([])}
                 candidates={agentImageCandidates}
                 styleCandidates={stylePresets.filter((preset) => preset.enabled && preset.references.length > 0)}
                 textCandidates={nodes.filter(({ data }) => data.kind === 'text' && (data.body || data.promptText)?.trim()).map(({ id, data }) => ({ id, name: getNodeDisplayTitle(data) }))}
@@ -17261,7 +18175,7 @@ function App() {
                 imageModels={enabledImageModels.map(({ connection, model }) => {
                   const capabilities = imageModelCapabilities({ connection, model })
                   return {
-                    key: `${connection.id}::${model.id}`, name: formatImageModelName(model.name), connectionName: connection.name,
+                    key: `${connection.id}::${model.id}`, name: formatImageModelName(model.name), connectionName: connection.name, description: modelIntroduction(model).slice(0, 160),
                     outputs: capabilities?.outputs,
                     imageParameters: {
                       baseUrl: connection.baseUrl, modelId: model.id,
@@ -17277,10 +18191,12 @@ function App() {
                   const min = capabilities.minDuration ?? 4
                   const max = capabilities.maxDuration ?? 15
                   return {
-                    key: `${connection.id}::${model.id}`, name: formatVideoModelName(model.name), connectionName: getVideoModelProviderLabel(connection.baseUrl),
+                    key: `${connection.id}::${model.id}`, name: formatVideoModelName(model.name), connectionName: getVideoModelProviderLabel(connection.baseUrl), description: modelIntroduction(model).slice(0, 160),
                     videoParameters: {
+                      baseUrl:connection.baseUrl,modelId:model.id,
                       modes: videoGenerationModes(videoReferenceRules(connection.baseUrl, model.id), !getGrsaiVideoCapabilities(connection.baseUrl, model.id) && (videoReferenceRules(connection.baseUrl, model.id).videos !== 0 || Boolean(hfsyVideoLimits(model.id)?.audios || isHfsyNativeSeedance(model.id))), videoEditingCapabilities(connection.baseUrl, model.id)),
                       editing: videoEditingCapabilities(connection.baseUrl, model.id),
+                      audio: videoAudioRules(connection.baseUrl,model.id) ? {modelKey:`${connection.id}::${model.id}`,limit:videoAudioRules(connection.baseUrl,model.id)!.count,detail:audioReferenceRuleText(videoAudioRules(connection.baseUrl,model.id)!)} : undefined,
                       ratios: capabilities.ratios.map((value) => ({ value, label: value === 'auto' ? '自适应' : value })),
                       resolutions: capabilities.resolutions.map((value) => ({ value, label: value.toUpperCase() })),
                       durations: (capabilities.durations ?? Array.from({ length: max - min + 1 }, (_, index) => min + index)).map((value) => ({ value: String(value), label: `${value} 秒` })),
@@ -17363,14 +18279,16 @@ function App() {
         {nodeMenu && (
           <motion.div
             role="menu"
+            ref={nodeMenuSurfaceRef}
             aria-label={nodeMenu.connectionSourceId ? '选择要连接的新节点' : '添加节点'}
-            className="node-menu"
-            style={{ left: nodeMenu.x, top: nodeMenu.y }}
+            className="node-menu nodrag nowheel"
+            onWheel={event=>event.stopPropagation()}
+            style={{ left: nodeMenu.x, top: nodeMenu.y, maxHeight:'calc(100dvh - 24px)', overflowY:'auto' }}
             initial={{ opacity: 0, scale: 0.96, y: -4 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
           >
             <div className="menu-title">
-              {nodeMenu.connectionSourceId ? '引用该节点生成' : '添加到画布'}
+              {nodeMenu.connectionSourceId ? nodeMenu.connectionDirection==='incoming'?'添加上游参考':'引用该节点生成' : '添加到画布'}
             </div>
             {!nodeMenu.connectionSourceId && nodeClipboard && (
               <>
@@ -17384,7 +18302,7 @@ function App() {
                 <div className="context-divider" />
               </>
             )}
-            <button onClick={() => createNode('text')}>
+            {!audioOutputMenu&&<><button onClick={() => createNode('text')}>
               <Type size={16} />
               <span><strong>文本</strong><small>{nodeMenu.connectionSourceId ? '引用来源生成文本' : '记录灵感与提示词'}</small></span>
             </button>
@@ -17396,10 +18314,14 @@ function App() {
               <WandSparkles size={16} />
               <span><strong>图像</strong><small>文生图 / 图生图</small></span>
             </button>
-            <button onClick={() => createNode('video')}>
+            </>}<button onClick={() => createNode('video')}>
               <Film size={16} strokeWidth={1.7} />
               <span><strong>视频</strong><small>文生视频 / 图生视频</small></span>
             </button>
+            <button onClick={() => createNode('audio')}><Volume2 size={16}/><span><strong>音频</strong><small>配音 / 音乐 / 音效</small></span></button>
+            {!nodeMenu.connectionSourceId && <button onClick={() => { closeNodeMenu(); documentInputRef.current?.click() }}>
+              <Type size={16} /><span><strong>文档参考</strong><small>PDF / TXT / Markdown，解析为文本节点</small></span>
+            </button>}
             {!nodeMenu.connectionSourceId && (
               <button onClick={() => openImagePicker({ x: nodeMenu.flowX - 130, y: nodeMenu.flowY - 110 })}>
                 <FileImage size={16} />
@@ -17413,6 +18335,7 @@ function App() {
           <motion.div
             role="menu"
             aria-label="节点操作"
+            ref={nodeContextMenuRef}
             className="node-context-menu"
             style={{ left: nodeContextMenu.x, top: nodeContextMenu.y }}
             initial={{ opacity: 0, scale: 0.96, y: -4 }}
@@ -17420,6 +18343,10 @@ function App() {
             onPointerDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
           >
+            <button onClick={() => { const node = nodes.find(item => item.id === nodeContextMenu.nodeId); if (node) openNodeOutputHistory(node); setNodeContextMenu(null) }}><span>版本与来源</span></button>
+            <button onClick={() => { addSelectedNodesToAgentConversation([nodeContextMenu.nodeId]); setNodeContextMenu(null) }}><span>加入 Disy 对话</span></button>
+            {nodes.some(node => node.id === nodeContextMenu.nodeId && node.data.imageUrl) && <button disabled={activeGenerationTaskKeys.has(`image-hosting:${nodeContextMenu.nodeId}`)} onClick={() => { const id = nodeContextMenu.nodeId; setNodeContextMenu(null); void uploadNodeImageToHfsy(id) }}><span>{nodes.some(node => node.id === nodeContextMenu.nodeId && node.data.hfsyHostedImage && (node.data.imageMediaId ? node.data.hfsyHostedImage.mediaId === node.data.imageMediaId : node.data.hfsyHostedImage.sourceUrl === node.data.imageUrl)) ? '复制图床链接' : '上传到 HFSY 图床'}</span></button>}
+            {nodes.find(node => node.id === nodeContextMenu.nodeId)?.data.storyboard && <button onClick={() => { setStoryboardEditorId(nodeContextMenu.nodeId); setNodeContextMenu(null) }}><span>编辑分镜序列</span></button>}
             <button className="context-primary" onClick={saveContextNodeToAssets}>
               <span>加入资产库</span>
             </button>
@@ -17512,7 +18439,7 @@ function App() {
         </AnimatePresence>
 
         <AnimatePresence>
-          {videoToolbarNode && clipSession?.nodeId !== videoToolbarNode.id && videoCropSession?.nodeId !== videoToolbarNode.id && (videoToolbarNode.data.videoMediaId || videoToolbarNode.data.videoGeneratedAt || videoToolbarNode.data.videoUrl || videoToolbarNode.data.status === '已完成') && nodeOverlayRect && !isNodeDragging && (
+          {videoToolbarNode && clipSession?.nodeId !== videoToolbarNode.id && videoCropSession?.nodeId !== videoToolbarNode.id && (videoToolbarNode.data.videoMediaId || videoToolbarNode.data.videoGeneratedAt || videoToolbarNode.data.videoUrl || videoToolbarNode.data.upscaleTask?.submitted || videoToolbarNode.data.status === '已完成') && nodeOverlayRect && !isNodeDragging && (
             <motion.div
               className="node-quick-toolbar image-node-quick-toolbar video-node-quick-toolbar nodrag nowheel"
               role="toolbar"
@@ -17530,12 +18457,15 @@ function App() {
               <span className="quick-toolbar-divider" />
               <button type="button" onClick={(event) => { event.stopPropagation(); void openClipStudio(videoToolbarNode.id) }} title="剪辑视频"><Scissors size={14} /><span>剪辑</span></button>
               <button type="button" onClick={() => void openVideoCrop(videoToolbarNode.id)} title="裁剪视频画面"><Crop size={14} /><span>裁剪</span></button>
+              <button type="button" onClick={() => {if(!upscaleModels.length)setToastMessage('请先在 API 设置中连接 video-upscale 或自己的兼容超分模型');setUpscaleSourceId(videoToolbarNode.id)}} title="视频超分"><WandSparkles size={14}/><span>视频超分</span></button>
+              {videoToolbarNode.data.upscaleTask?.submitted&&videoToolbarNode.data.upscaleTask.state!=='ready'&&<button type="button" disabled={activeGeneratingNodeIds.has(videoToolbarNode.id)} onClick={()=>void runUpscale(videoToolbarNode.id,videoToolbarNode.data.upscaleTask!.modelKey,String(videoToolbarNode.data.upscaleTask!.body.resolution) as '720p'|'1080p'|'4k',videoToolbarNode.id)} title="取回超分结果"><RefreshCw size={14}/><span>取回超分结果</span></button>}
               <div className="video-frame-capture-wrap">
                 <button type="button" className={frameCaptureMenuNodeId === videoToolbarNode.id ? 'is-active' : ''} onClick={() => setFrameCaptureMenuNodeId((current) => current === videoToolbarNode.id ? null : videoToolbarNode.id)} title="截取视频画面" aria-haspopup="menu" aria-expanded={frameCaptureMenuNodeId === videoToolbarNode.id}><Frame size={14} /><span>截帧</span></button>
                 <AnimatePresence>{frameCaptureMenuNodeId === videoToolbarNode.id && <motion.div className="video-frame-capture-menu" role="menu" aria-label="选择截帧位置" initial={{ opacity: 0, y: -5, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: .98 }} transition={{ duration: .16, ease: [0.22, 0.61, 0.36, 1] }}>
                   <button type="button" role="menuitem" onClick={() => void captureVideoFrame(videoToolbarNode.id, 'current')}>截取当前帧</button>
                   <button type="button" role="menuitem" onClick={() => void captureVideoFrame(videoToolbarNode.id, 'first')}>截取首帧</button>
                   <button type="button" role="menuitem" onClick={() => void captureVideoFrame(videoToolbarNode.id, 'last')}>截取尾帧</button>
+                  <button type="button" role="menuitem" onClick={() => void captureVideoFrame(videoToolbarNode.id, 'last', true)}>以尾帧续拍下一镜</button>
                 </motion.div>}</AnimatePresence>
               </div>
               <span className="quick-toolbar-divider" />
@@ -17829,13 +18759,14 @@ function App() {
         <AnimatePresence>
           {activeGenerationNode && nodeOverlayRect && !isNodeDragging && (
             <div
-              className="image-node-editor-positioner"
+              className={`image-node-editor-positioner ${expandedMediaEditorId === activeGenerationNode.id ? 'is-media-expanded' : ''}`}
               style={{
                 left: nodeEditorCenterX,
                 top: nodeEditorTop,
                 width: nodeEditorWidth,
               }}
             >
+              {expandedMediaEditorId === activeGenerationNode.id && <div className="media-editor-backdrop" onPointerDown={event => { event.stopPropagation(); setExpandedMediaEditorId(null) }} />}
               <motion.section
                 className={`image-node-editor nodrag nowheel ${imageParameterMenuOpen || imageModelMenuOpen || imageSkillMenuOpen ? 'is-parameter-open' : ''}`}
                 style={{ height: Math.max(260, Math.min(680, activeGenerationNode.data.imageEditorHeight ?? 340)) }}
@@ -17846,7 +18777,8 @@ function App() {
                 onPointerDown={(event) => { if (imageSkillMenuOpen && !(event.target as HTMLElement).closest('.image-skill-control')) setImageSkillMenuOpen(false); event.stopPropagation() }}
                 onClick={(event) => event.stopPropagation()}
                 onWheel={(event) => event.stopPropagation()}
-              >
+               transition={{ duration: reduceMotion ? 0 : .28, ease: [.22, 1, .36, 1] }}>
+                <DirectorControls key={activeGenerationNode.id} kind="image" value={inheritDirectorSettings(activeGenerationNode.data)} onChange={director => updateNodeData(activeGenerationNode.id, { director })} expanded={expandedMediaEditorId === activeGenerationNode.id} onExpand={() => setExpandedMediaEditorId(current => current === activeGenerationNode.id ? null : activeGenerationNode.id)} />
                 <div
                   className={`image-editor-reference-row reference-drop-zone ${referenceDropTargetNodeId === activeGenerationNode.id ? 'is-drop-active' : ''}`}
                   onDragEnter={(event) => handleReferenceDragOver(event, activeGenerationNode.id)}
@@ -18053,11 +18985,12 @@ function App() {
                   </AnimatePresence>
                 </div>
                 <footer className="image-editor-footer">
-                  <div className="editor-model-control">
+                  <div className="editor-model-control image-model-picker">
                     <AnimatePresence>
                       {imageModelMenuOpen && (
                         <motion.div
-                          className="editor-model-menu"
+                          ref={mediaModelMenuRef} popover="manual" data-align="start"
+                          className="editor-model-menu anchored-popover"
                           initial={{ opacity: 0, y: 5, scale: 0.97 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: 4, scale: 0.97 }}
@@ -18068,12 +19001,15 @@ function App() {
                               <Settings2 size={13} />
                             </button>
                           </div>
+                          <button type="button" role="switch" aria-checked={Boolean(activeGenerationNode.data.comparisonEnabled)} onClick={() => updateNodeData(activeGenerationNode.id, { comparisonEnabled: !activeGenerationNode.data.comparisonEnabled })}><Layers3 size={15} /><span><strong>多模型</strong><small>{activeGenerationNode.data.comparisonEnabled ? `已选 ${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 个 · 每个各出一份` : '同一输入，比较不同模型的结果'}</small></span>{activeGenerationNode.data.comparisonEnabled && <Check size={14} />}</button>
                           {enabledImageModels.map(({ connection, model }, index) => (<div className="editor-model-option-wrap" key={`${connection.id}-${model.id}`}>
                             {groupImageModelsByProvider && (index === 0 || enabledImageModels[index - 1]?.connection.id !== connection.id) && <div className="editor-model-provider"><span>{connection.name}</span><small>{enabledImageModels.filter((item) => item.connection.id === connection.id).length} 个模型</small></div>}
                             <button
                               type="button"
-                              className={displayedActiveNodeImageModel?.connection.id === connection.id && displayedActiveNodeImageModel.model.id === model.id ? 'is-selected' : ''}
+                              className={(activeGenerationNode.data.comparisonEnabled ? activeGenerationNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`) : displayedActiveNodeImageModel?.connection.id === connection.id && displayedActiveNodeImageModel.model.id === model.id) ? 'is-selected' : ''}
+                              aria-pressed={activeGenerationNode.data.comparisonEnabled ? Boolean(activeGenerationNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`)) : undefined}
                               onClick={() => {
+                                if (activeGenerationNode.data.comparisonEnabled) { toggleComparisonModel(activeGenerationNode, `${connection.id}::${model.id}`); return }
                                 saveApiSettings({ ...apiSettings, selectedImageModel: { connectionId: connection.id, modelId: model.id } })
                                 if (activeGenerationNode) {
                                   setNodes((current) => current.map((node) => node.id === activeGenerationNode.id
@@ -18084,9 +19020,10 @@ function App() {
                               }}
                             >
                               <ModelBrandBadge name={formatImageModelName(model.name)} image />
-                              <span><strong>{formatImageModelName(model.name)}</strong></span>
-                              {displayedActiveNodeImageModel?.connection.id === connection.id && displayedActiveNodeImageModel.model.id === model.id && <Check size={14} />}
+                              <span><strong>{formatImageModelName(model.name)}</strong><small className="model-introduction" title={modelIntroduction(model)}>{modelKeyFacts(connection.baseUrl, model)}</small></span>
+                              {(activeGenerationNode.data.comparisonEnabled ? activeGenerationNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`) : displayedActiveNodeImageModel?.connection.id === connection.id && displayedActiveNodeImageModel.model.id === model.id) && <Check size={14} />}
                             </button>
+                            <ModelInformation model={model} baseUrl={connection.baseUrl} />
                           </div>))}
                           {!enabledImageModels.length && <p>{hasCatalogImageModels ? '已获取到图像模型，但尚未启用，请到 API 设置中勾选。' : '还没有图像模型，请先到 API 设置中获取并启用。'}</p>}
                         </motion.div>
@@ -18104,19 +19041,20 @@ function App() {
                       }}
                     >
                       <ModelBrandBadge name={formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name)} image />
-                      <span>{formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name || (hasCatalogImageModels ? '图像模型尚未启用' : '配置并启用图像模型'))}</span>
+                      <span>{activeGenerationNode.data.comparisonEnabled ? `${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 个模型` : formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name || (hasCatalogImageModels ? '图像模型尚未启用' : '配置并启用图像模型'))}</span>
                     </button>
                   </div>
                   <div className="image-editor-options">
                     {renderPromptOptimizeControl(activeGenerationNode.id)}
-                    {currentOutputHistory.some((record) => record.nodeId === activeGenerationNode.id && record.canvasId === activeCanvasId) && <button type="button" className="image-option-chip" title="查看此节点的任务记录" aria-label="查看图像节点任务记录" onClick={() => openNodeOutputHistory(activeGenerationNode)}><History size={13} /></button>}
+                    {(Boolean(activeGenerationNode.data.creationRequest || activeGenerationNode.data.pendingCreationRequest || activeGenerationNode.data.textVersions?.length || activeGenerationNode.data.imageVariants?.length) || currentOutputHistory.some((record) => record.nodeId === activeGenerationNode.id && record.canvasId === activeCanvasId)) && <button type="button" className="image-option-chip" title="查看此节点的任务记录" aria-label="查看图像节点任务记录" onClick={() => openNodeOutputHistory(activeGenerationNode)}><History size={13} /></button>}
                     {activeGenerationNode.data.activeSkillName && <span className="inline-active-skill-chip"><span>{activeGenerationNode.data.activeSkillName}</span><button type="button" aria-label="清除当前 Skill" title="清除当前 Skill" onClick={() => setNodes((current) => current.map((node) => node.id === activeGenerationNode.id ? { ...node, data: { ...node.data, activeSkillId: undefined, activeSkillName: undefined } } : node))}><X size={11} /></button></span>}
                     <div className="image-parameter-control">
                       <AnimatePresence>
                         {imageParameterMenuOpen && (
                           <motion.div ref={parameterMenuRef} popover="auto" role="dialog" aria-label="节点图像参数" className="image-parameter-menu anchored-popover" initial={{ opacity: 0, y: 7, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, scale: .97 }}>
                             <header><span>图像参数</span><button type="button" aria-label="关闭图像参数" onClick={() => setImageParameterMenuOpen(false)}><X size={13} /></button></header>
-                            {activeNodeImageModel && <ModelSpecsCard
+                            {activeNodeImageModel && <ModelReferenceSpecs baseUrl={activeNodeImageModel.connection.baseUrl} model={activeNodeImageModel.model.id}/>}
+                            {!activeGenerationNode.data.comparisonEnabled && activeNodeImageModel && <ModelSpecsCard
                               key={`${activeNodeImageModel.connection.id}:${activeNodeImageModel.model.id}`}
                               name={formatImageModelName(activeNodeImageModel.model.name)}
                               specs={[
@@ -18127,7 +19065,7 @@ function App() {
                               ]}
                             />}
                             {activeNodeImageModel && <div className="parameter-request-preview" role="status">
-                              <span>本次提交</span>
+                              <span>{activeGenerationNode.data.comparisonEnabled ? `本次对比 · ${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 个模型各 1 份，参数按各模型适配` : '本次提交'}</span>
                               <strong>{[
                                 activeImageRequest.aspectRatio === 'auto' ? '由模型决定画幅' : activeImageRequest.aspectRatio,
                                 activeImageRequest.resolution,
@@ -18158,7 +19096,7 @@ function App() {
                               <div className="image-ratio-options">
                                 {imageAspectOptions(activeImageCapabilities?.ratios, true).map((option) => (
                                   <button type="button" key={option.value} className={activeImageOptions.aspectRatio === option.value ? 'is-selected' : ''} onClick={() => updateActiveImageOptions({ imageAspectRatio: option.value })}>
-                                    <span className="ratio-shape" style={{ aspectRatio: `${option.width} / ${option.height}` }} />
+                                    <span className="ratio-shape" data-auto={option.value === 'auto'} aria-hidden="true" style={{ aspectRatio: `${option.width} / ${option.height}` }} />
                                     <small>{option.label}</small>
                                   </button>
                                 ))}
@@ -18195,7 +19133,7 @@ function App() {
                         ].filter(Boolean).join(' · ')}</span></>}
                       </button>
                     </div>
-                    <div className="generation-quantity-control">
+                    <div className="generation-quantity-control" hidden={Boolean(activeGenerationNode.data.comparisonEnabled)}>
                       <AnimatePresence>
                         {quantityMenuOpen && (
                           <motion.div className="generation-quantity-menu" initial={{ opacity: 0, y: 5, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4, scale: 0.96 }}>
@@ -18227,7 +19165,7 @@ function App() {
                       <ImageSkillMenu open={imageSkillMenuOpen} onClose={() => setImageSkillMenuOpen(false)} onApply={applyImageSkill} />
                     </div>
                     <div className="generation-run-control">
-                    <div className="generation-run-control generation-run-composite">{activeImageCostLabel && <span className="generation-cost-chip" title={activeImagePrice ? formatProviderPriceTooltip(activeImagePrice, usdToCnyRate?.rate) : '厂商实时积分价格'}>{activeImageCostLabel}</span>}
+                    <div className="generation-run-control generation-run-composite">{activeImageCostLabel && <span className="generation-cost-chip" title={activeGenerationNode.data.comparisonEnabled ? '每个自选模型提交 1 次请求，按各模型分别计费' : activeImagePrice ? formatProviderPriceTooltip(activeImagePrice, usdToCnyRate?.rate) : '厂商实时积分价格'}>{activeImageCostLabel}</span>}
                       <AnimatePresence>
                         {activeImageGenerationRunning && generationControlMenuNodeId === activeGenerationNode.id && (
                           <motion.div className="generation-control-menu" initial={{ opacity: 0, y: 5, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4, scale: .96 }}>
@@ -18240,7 +19178,7 @@ function App() {
                       <button
                         className="editor-generate-button image-generate-button"
                         aria-label={activeImageGenerationRunning ? '暂停或停止生成任务' : '生成图像'}
-                        disabled={!activeImageGenerationRunning && Boolean(activeNodeImageModel) && Boolean(activeImageOutputIntent.blocked || imagePreflight.issue || imagePreflight.pending)}
+                        disabled={!activeGenerationNode.data.comparisonEnabled && !activeImageGenerationRunning && Boolean(activeNodeImageModel) && Boolean(activeImageOutputIntent.blocked || imagePreflight.issue || imagePreflight.pending)}
                         aria-describedby={!activeImageGenerationRunning && (imagePreflight.issue || imagePreflight.pending) ? 'image-reference-notice' : undefined}
                         title={filmRun?.mediaNodeId === activeGenerationNode.id ? '停止成片制作' : activeImageGenerationRunning ? '暂停或停止' : '生成图像'}
                         onClick={() => filmRun?.mediaNodeId === activeGenerationNode.id ? filmRunControllerRef.current?.abort() : activeImageGenerationRunning
@@ -18468,20 +19406,24 @@ function App() {
                               <Settings2 size={13} />
                             </button>
                           </div>
+                          <button type="button" role="switch" aria-checked={Boolean(activeTextNode.data.comparisonEnabled)} onClick={() => updateNodeData(activeTextNode.id, { comparisonEnabled: !activeTextNode.data.comparisonEnabled })}><Layers3 size={15} /><span><strong>多模型</strong><small>{activeTextNode.data.comparisonEnabled ? `已选 ${activeTextNode.data.comparisonModelKeys?.length ?? 0} 个 · 每个各出一份` : '同一输入，比较不同模型的结果'}</small></span>{activeTextNode.data.comparisonEnabled && <Check size={14} />}</button>
                           {enabledTextModels.map(({ connection, model }, index) => (<div className="editor-model-option-wrap" key={`${connection.id}-${model.id}`}>
                             {groupTextModelsByProvider && (index === 0 || enabledTextModels[index - 1]?.connection.id !== connection.id) && <div className="editor-model-provider"><span>{connection.name}</span><small>{enabledTextModels.filter((item) => item.connection.id === connection.id).length} 个模型</small></div>}
                             <button
                               type="button"
-                              className={selectedTextModel?.connection.id === connection.id && selectedTextModel.model.id === model.id ? 'is-selected' : ''}
+                              className={(activeTextNode.data.comparisonEnabled ? activeTextNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`) : selectedTextModel?.connection.id === connection.id && selectedTextModel.model.id === model.id) ? 'is-selected' : ''}
+                              aria-pressed={activeTextNode.data.comparisonEnabled ? Boolean(activeTextNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`)) : undefined}
                               onClick={() => {
+                                if (activeTextNode.data.comparisonEnabled) { toggleComparisonModel(activeTextNode, `${connection.id}::${model.id}`); return }
                                 saveApiSettings({ ...apiSettings, selectedTextModel: { connectionId: connection.id, modelId: model.id } })
                                 setModelMenuOpen(false)
                               }}
                             >
                               <ModelBrandBadge name={formatModelDisplayName(model.name)} />
-                              <span><strong>{formatModelDisplayName(model.name)}</strong></span>
-                              {selectedTextModel?.connection.id === connection.id && selectedTextModel.model.id === model.id && <Check size={14} />}
+                              <span><strong>{formatModelDisplayName(model.name)}</strong><small className="model-introduction" title={modelIntroduction(model)}>{modelKeyFacts(connection.baseUrl, model)}</small></span>
+                              {(activeTextNode.data.comparisonEnabled ? activeTextNode.data.comparisonModelKeys?.includes(`${connection.id}::${model.id}`) : selectedTextModel?.connection.id === connection.id && selectedTextModel.model.id === model.id) && <Check size={14} />}
                             </button>
+                            <ModelInformation model={model} baseUrl={connection.baseUrl} />
                           </div>))}
                           {!enabledTextModels.length && (
                             <p>{hasCatalogTextModels ? '已经获取到文本模型，但尚未启用，请到 API 设置中勾选。' : hasCatalogImageModels ? '当前只有图像模型，请切换或添加文本模型。' : '还没有文本模型，请到 API 设置中获取并勾选。'}</p>
@@ -18496,12 +19438,12 @@ function App() {
                       onClick={() => enabledTextModels.length ? setModelMenuOpen((open) => !open) : openApiSettings()}
                     >
                       <ModelBrandBadge name={formatModelDisplayName(selectedTextModel?.model.name)} />
-                      <span>{formatModelDisplayName(selectedTextModel?.model.name || (hasCatalogTextModels ? '文本模型尚未启用' : hasCatalogImageModels ? '当前只有图像模型，请切换' : '配置并启用文本模型'))}</span>
+                      <span>{activeTextNode.data.comparisonEnabled ? `${activeTextNode.data.comparisonModelKeys?.length ?? 0} 个模型` : formatModelDisplayName(selectedTextModel?.model.name || (hasCatalogTextModels ? '文本模型尚未启用' : hasCatalogImageModels ? '当前只有图像模型，请切换' : '配置并启用文本模型'))}</span>
                     </button>
                   </div>
                   <div className="editor-footer-actions">
                     {renderPromptOptimizeControl(activeTextNode.id)}
-                    <div className="generation-quantity-control">
+                    <div className="generation-quantity-control" hidden={Boolean(activeTextNode.data.comparisonEnabled)}>
                       <AnimatePresence>
                         {quantityMenuOpen && (
                           <motion.div
@@ -18538,9 +19480,10 @@ function App() {
                     </div>
                     <div className="text-skill-control image-skill-control">
                       <button type="button" className={`image-skill-trigger ${textSkillMenuOpen ? 'is-open' : ''}`} aria-label="打开文本 Skill" aria-expanded={textSkillMenuOpen} title="打开文本 Skill（/）" onClick={(event) => { event.stopPropagation(); setTextSkillMenuOpen((value) => !value) }}><Sparkles size={14} aria-hidden="true" /></button>
+                      {activeTextNode.data.videoRecreation && <button type="button" className="image-option-chip" onClick={() => void openVideoRecreation(activeTextNode)}><Scissors size={14}/>继续视频复刻</button>}
                       <ImageSkillMenu kind="text" open={textSkillMenuOpen} onClose={() => setTextSkillMenuOpen(false)} onApply={applyTextSkill} />
                     </div>
-                    <div className={`generation-run-control generation-run-composite ${activeTextGenerationRunning ? 'is-running' : ''}`}>{(activeTextCostLabel || activeTextGenerationRunning) && <span className="generation-cost-chip" title={activeTextGenerationRunning ? '文本模型正在分析提示词与参考素材' : activeTextPrice ? formatProviderPriceTooltip(activeTextPrice, usdToCnyRate?.rate) : '厂商实时积分价格'}>{activeTextGenerationRunning ? <><i className="generation-status-pulse" />正在生成</> : activeTextCostLabel}</span>}<button
+                    <div className={`generation-run-control generation-run-composite ${activeTextGenerationRunning ? 'is-running' : ''}`}>{(activeTextCostLabel || activeTextGenerationRunning) && <span className="generation-cost-chip" title={activeTextNode.data.comparisonEnabled ? '每个自选模型提交 1 次请求，按各模型分别计费' : activeTextGenerationRunning ? '文本模型正在分析提示词与参考素材' : activeTextPrice ? formatProviderPriceTooltip(activeTextPrice, usdToCnyRate?.rate) : '厂商实时积分价格'}>{activeTextGenerationRunning ? <><i className="generation-status-pulse" />正在生成</> : activeTextCostLabel}</span>}<button
                       className="editor-generate-button"
                       aria-label="生成"
                       title={activeTextGenerationRunning ? '正在生成' : '生成文本'}
@@ -18692,7 +19635,7 @@ function App() {
               onClick={(event) => event.stopPropagation()}
             >
               <header className="output-history-header">
-                <div><History size={18} /><h2 id="output-history-title">{outputHistoryNode ? '节点任务记录' : '输出历史'}</h2><span>共 {outputHistoryNode ? filteredOutputHistory.length : currentOutputHistory.length} 条</span></div>
+                <div><History size={18} /><h2 id="output-history-title">{outputHistoryNode ? '节点记录与版本' : '输出历史'}</h2><span>共 {outputHistoryNode ? filteredOutputHistory.length : currentOutputHistory.length} 条</span></div>
                 <div>
                   {outputHistoryNode && <button type="button" className="output-history-clear" onClick={() => setOutputHistoryNode(undefined)}>查看项目记录</button>}
                   {!outputHistoryNode && currentOutputHistory.length > 0 && <button type="button" className="output-history-clear" onClick={() => { setOutputHistory((current) => current.filter((record) => record.projectId ? record.projectId !== activeProjectId : activeProjectId !== CURRENT_PROJECT_ID)); setExpandedOutputErrorId(null) }}>清空当前项目记录</button>}
@@ -18720,6 +19663,15 @@ function App() {
                 <label className="output-history-search"><Search size={14} /><input className="allow-text-select" value={outputHistorySearch} placeholder="搜索任务 ID、提示词或模型" onChange={(event) => setOutputHistorySearch(event.target.value)} /></label>
               </div>
               <div className="output-history-content">
+                {outputHistoryNode && outputHistoryNode.canvasId === activeCanvasId && (() => {
+                  const node = nodes.find(item => item.id === outputHistoryNode.nodeId)
+                  return node && <CreationNodeHistory node={node} busy={activeGeneratingNodeIds.has(node.id) || comparisonRunning}
+                    onRestore={id => restoreCreationVersion(node.id, id)}
+                    onDraft={request => { setOutputHistoryOpen(false); void restoreCreationDraft(node.id, request) }}
+                    onReplay={request => { setOutputHistoryOpen(false); void replayCreationRequest(node.id, request) }}
+                    onBranch={() => { setOutputHistoryOpen(false); branchCreationNode(node.id, true) }}
+                    onRecover={() => void recoverCreationImage(node.id)} onCopyHosted={() => void uploadNodeImageToHfsy(node.id)} />
+                })()}
                 {outputHistoryNode && <div className="output-node-task-link"><strong><OriginalText>{outputHistoryNode.name}</OriginalText></strong>
                   {nodes.find(({ id }) => id === outputHistoryNode.nodeId)?.data.pendingVideoResults?.map((entry) => <button type="button" key={entry.id}
                     disabled={activeGeneratingNodeIds.has(outputHistoryNode.nodeId)}
@@ -18729,6 +19681,7 @@ function App() {
                 </div>}
                 {filteredOutputHistory.length ? filteredOutputHistory.map((record) => {
                   const failed = record.status === 'failed'
+                  const ratioError = record.error && aspectRatioErrorSummary(record.error.detail)
                   const categoryLabel = record.error?.category === 'api' ? 'API 服务' : record.error?.category === 'network' ? '网络连接' : 'Disy 本地处理'
                   return (
                     <article key={record.id} className={`output-history-record ${failed ? 'is-failed' : 'is-success'}`}>
@@ -18736,7 +19689,7 @@ function App() {
                       <div className="output-record-main">
                         <header>
                           <span className="output-kind-badge">{record.kind === 'image' ? <ImagePlus size={12} /> : record.kind === 'video' ? <Video size={12} /> : <Type size={12} />}{record.kind === 'image' ? '图像' : record.kind === 'video' ? '视频' : '文本'}</span>
-                          <strong>{failed ? `失败 · ${record.error?.summary ?? '请求失败'}` : record.outputCount ? `成功输出 ${record.outputCount} 项内容` : '结果待取回'}</strong>
+                          <strong>{failed ? `失败 · ${ratioError ?? record.error?.summary ?? '请求失败'}` : record.outputCount ? `成功输出 ${record.outputCount} 项内容` : '结果待取回'}</strong>
                           <time>{new Date(record.createdAt).toLocaleString(getIntlLocale(), { hour12: false })}</time>
                           <button
                             type="button"
@@ -18747,7 +19700,9 @@ function App() {
                           ><Trash2 size={13} /></button>
                         </header>
                         <p className="output-record-prompt"><OriginalText>{record.prompt}</OriginalText></p>
-                        <div className="output-record-meta"><span>{formatModelDisplayName(record.modelName, { video: record.kind === 'video' || /video|seedance|wan|veo|happyhorse|kling|hailuo|sora/i.test(record.modelName) })}</span><span>{record.connectionName}</span><span>{record.requestedCount}×</span>{record.preview && <span>{record.preview}</span>}</div>
+                        <div className="output-record-meta"><span>{formatModelDisplayName(record.modelName, { video: record.kind === 'video' || /video|seedance|wan|veo|happyhorse|kling|hailuo|sora/i.test(record.modelName) })}</span><span>{record.connectionName}</span><span>{record.requestedCount}×</span></div>
+                        {record.preview && <p className="output-record-preview" aria-label="输出预览"><OriginalText>{record.preview}</OriginalText></p>}
+                        {record.textOutput && <details className="output-record-fulltext"><summary>完整拆解文本</summary><button type="button" onClick={() => void navigator.clipboard.writeText(record.textOutput!)}>复制完整文本</button><pre>{record.textOutput}</pre></details>}
                         {record.geometryWarning && <p className="output-reference-warning" role="status">{record.geometryWarning}</p>}
                         {Boolean(record.referenceInputs?.length) && <VideoReferenceSnapshots snapshots={record.referenceInputs!}/>}
                         {(record.nodeId || record.taskId || record.results?.length) && <div className="output-node-task-link">
@@ -18757,7 +19712,7 @@ function App() {
                         </div>}
                         {failed && record.error && (
                           <div className="output-error-block">
-                            <div><Info size={13} /><span>判断：{categoryLabel}出现问题。{record.error.summary}</span></div>
+                            <div><Info size={13} /><span>{ratioError ? `画幅不受当前接口支持：${ratioError}` : `判断：${categoryLabel}出现问题。${record.error.summary}`}</span></div>
                             <p className="output-error-original">{record.error.detail.split('\n')[0]}</p>
                             <button type="button" onClick={() => setExpandedOutputErrorId((current) => current === record.id ? null : record.id)}>{expandedOutputErrorId === record.id ? '收起详细错误' : '查看详细错误'}</button>
                             {record.kind === 'image' && record.error.category === 'network' && (
@@ -18799,16 +19754,83 @@ function App() {
           </motion.div>
         )}
       </AnimatePresence>
-      <CompositeSkillWorkbench
-        skill={activeCompositeSkill}
-        onClose={() => setActiveCompositeSkill(null)}
-        onCreate={createCompositeWorkflow}
-        onOptimize={optimizeWorkbenchText}
-      />
       <AnimatePresence>
+        {upscaleSourceId && <VideoUpscaleDialog models={upscaleModels} name={nodes.find(node=>node.id===upscaleSourceId)?.data.title||'原视频'} onClose={()=>setUpscaleSourceId(null)} onSettings={()=>{setUpscaleSourceId(null);openApiSettings()}} onConfirm={(key,resolution)=>{const id=upscaleSourceId;setUpscaleSourceId(null);void runUpscale(id,key,resolution)}}/>}
         {skillFactoryOpen && <SkillFactory open initialView={skillFactoryView} initialSkillSlug={skillFactorySkillSlug}
           onClose={() => { setSkillFactoryOpen(false); setWelcomeSkillDraft('') }} onLaunch={launchSkillFromFactory} />}
       </AnimatePresence>
+      {videoRecreationSessions.map(videoRecreationSession => <VideoRecreationDialog ref={handle => { const key = recreationScopeKey(videoRecreationSession.origin); if (handle) videoRecreationRefs.current.set(key, handle); else videoRecreationRefs.current.delete(key) }} key={videoRecreationSession.id} initial={videoRecreationSession.initial} initialView={videoRecreationSession.initialView}
+        active={videoRecreationSession.origin.projectId === activeProjectId && videoRecreationSession.origin.canvasId === activeCanvasId}
+        pickFromCanvas={options => new Promise(resolve => {
+          finishRecreationPick(null); setAgentCanvasPicking(false); setCanvasReferencePickerNodeId(null); setVideoTextPickerNodeId(null)
+          closeAllMenus(); setActiveEditorNodeId(null); setActiveImageNodeId(null); setAgentOpen(false)
+          recreationPickResolve.current = resolve
+          setRecreationPicking({ ...options, origin: videoRecreationSession.origin, selected: [] })
+          setSelectedNodeIds([]); setNodes(current => current.map(node => node.selected ? { ...node, selected: false } : node))
+          setToastMessage(options.kind === 'video' ? '点击原视频，再点“选好了，使用素材”' : '连续点击要用的图片；再次点击可取消，选好后确认')
+        })}
+        listCanvasAssets={async () => recreationCanvasAssets(canvasGraphRef.current.nodes.map(node => ({ ...node, data: { ...node.data,
+          title: getNodeDisplayTitle(node.data), videoUrl: node.data.kind === 'video' ? videoNodeSource(node.data) : undefined,
+          mediaSourceUrl: node.data.mediaSourceUrl || (node.data.videoMediaId ? generationHistory.find(record => record.kind === 'video' && record.mediaId === node.data.videoMediaId)?.sourceUrl : undefined),
+        } })), selectedNodeIds)}
+        reconcileDraft={draft => reconcileVideoRecreation(draft, { ...videoRecreationSession.origin, nodeId: videoRecreationSession.id })}
+        listTasks={scope => listVideoRecreationTasks(scope, videoRecreationSession.origin)}
+        onResumeTask={resumeVideoRecreationTask}
+        onNewTask={(initial, view = 'source') => openVideoRecreation(undefined, '', [], true, initial ? { draft: initial, view } : undefined)}
+        onViewPlan={async () => {
+          const session = videoRecreationSession
+          const graph = await updateVideoRecreationGraph(session)
+          if (activeCanvasIdRef.current !== session.origin.canvasId || activeProjectIdRef.current !== session.origin.projectId) await openWorkspaceCanvas(session.origin.canvasId, session.origin.projectId)
+          const owner = graph.nodes.find(node => node.id === session.id)
+          const position = owner ? recreationAbsolutePosition(graph.nodes, owner) : session.position
+          setSelectedNodeIds([session.id])
+          setNodes(current => current.map(node => ({ ...node, selected: node.id === session.id })))
+          await setCenter(position.x + (Number(owner?.style?.width) || 440) / 2, position.y + (Number(owner?.style?.height) || 360) / 2, { zoom: Math.min(1, Math.max(.65, canvasZoom)), duration: reduceMotion ? 0 : 280 })
+        }}
+        textModels={enabledTextModels.map(({ connection, model }) => ({ key: `${connection.id}::${model.id}`, name: `${model.name} · ${connection.name}`, settings: { baseUrl: connection.baseUrl, apiKey: connection.apiKey, authMode: connection.authMode, model: model.id } }))}
+        imageModels={enabledImageModels.flatMap(({ connection, model }) => {
+          const capability = getImageModelCapabilities(connection.baseUrl, model.id)
+          const maxImages = capability && 'images' in capability ? capability.images : isFilmImageModel(model.id) ? 8 : 0
+          return maxImages > 0 ? [{ key: `${connection.id}::${model.id}`, name: `${model.name} · ${connection.name}`, settings: { baseUrl: connection.baseUrl, apiKey: connection.apiKey, authMode: connection.authMode, model: model.id }, ratios: capability?.ratios, resolutions: capability?.resolutions, maxImages }] : []
+        })}
+        videoModels={enabledVideoModels.flatMap(({ connection, model }) => {
+          const rules = videoReferenceRules(connection.baseUrl, model.id)
+          const capabilities = getVideoModelCapabilities(model.id, connection.baseUrl)
+          const editing = videoEditingCapabilities(connection.baseUrl, model.id)
+          if ((!rules.videos && !editing.supported) || (rules.exclusiveVideo && !editing.supported) || capabilities.minDuration === undefined || capabilities.maxDuration === undefined) return []
+          const whole = { minSeconds: capabilities.minDuration, maxSeconds: capabilities.maxDuration, durations: capabilities.durations, ratios: capabilities.ratios,
+            resolutions: capabilities.resolutions, maxImages: rules.images ?? 0, videos: editing.supported ? 1 : rules.videos!, maxAssets: rules.maxAssets, promptLimit: hfsyVideoLimits(model.id)?.prompt, editing: videoEditingCapabilities(connection.baseUrl, model.id).supported, inheritsSource: videoEditingCapabilities(connection.baseUrl, model.id).inheritsSource }
+          return [{ key: `${connection.id}::${model.id}`, name: `${model.name} · ${connection.name}`, settings: { baseUrl: connection.baseUrl, apiKey: connection.apiKey, authMode: connection.authMode, model: model.id }, whole }]
+        })}
+        audioModels={enabledAudioModels.filter(({ model }) => model.id === 'seed-audio-1.5').map(({ connection, model }) => ({ key: connection.id+'::'+model.id, name: 'Seed Audio 1.5', settings: { baseUrl: connection.baseUrl, apiKey: connection.apiKey, model: model.id } }))}
+        analyze={async (key, prompt, referenceImages, signal, onStage) => {
+          const choice = enabledTextModels.find(({ connection, model }) => `${connection.id}::${model.id}` === key)
+          if (!choice) throw new Error('视觉分析模型已不可用，请重新选择。')
+          const text = await generateRemoteText({ baseUrl: choice.connection.baseUrl, apiKey: choice.connection.apiKey, authMode: choice.connection.authMode, model: choice.model.id }, prompt, { referenceImages, signal, recoveryUI: 'inline', onModelAttempt: candidate => onStage?.(`正在用 ${candidate.model.name} 整理镜头方案…`), history: { prompt: '视频复刻 · 原片拆解', label: '模型已返回拆解文本', canvasId: videoRecreationSession.origin.canvasId, nodeId: videoRecreationSession.id } })
+          return { text, modelKey: key }
+        }}
+        loadMedia={async id => { const media = await loadHistoryMedia(id); if (!media) throw new Error('本地素材已丢失，请重新上传原片或重新制作关键帧。'); return media.blob }}
+        saveDraft={async draft => {
+          const updatedAt = draft.updatedAt || new Date().toISOString()
+          draft = { ...draft, updatedAt }
+          if (hasRecreationContent(draft)) {
+            const record: RecreationTaskRecord = { ...videoRecreationSession.origin, nodeId: videoRecreationSession.id, position: videoRecreationSession.position,
+              canvasName: workspaceCanvases.find(canvas => canvas.id === videoRecreationSession.origin.canvasId)?.name || (await loadWorkspaceCanvas(videoRecreationSession.origin.canvasId))?.name || '复刻画布',
+              title: draft.source?.name || draft.brief.slice(0, 48) || '视频复刻', updatedAt, draft }
+            await saveRecreationTaskRecord(record)
+          }
+          await updateVideoRecreationGraph(videoRecreationSession, draft)
+        }}
+        saveAsset={async (blob, kind, label, signature, sourceUrl, context) => {
+          const session = videoRecreationSession, mediaId = `recreation-media-${crypto.randomUUID()}`, nodeId = `recreation-asset-${crypto.randomUUID()}`
+          const createdAt = new Date().toISOString(), extension = kind === 'audio' ? /wav/.test(blob.type) ? 'wav' : 'mp3' : kind === 'image' ? /png/.test(blob.type) ? 'png' : 'jpg' : /webm/.test(blob.type) ? 'webm' : 'mp4', fileName = `${label}.${extension}`
+          await saveHistoryMedia({ id: mediaId, blob, fileName, createdAt })
+          await updateVideoRecreationGraph(session, undefined, { id: nodeId, type: 'disy', position: session.position, style: kind === 'video' ? getVideoNodeSize(context?.request?.ratio as VideoAspectRatio || '16:9') : { width: 340, height: 280 }, data: { kind, title: `视频复刻 · ${label}`, body: context?.request?.prompt || '', fileName, generationSourceNodeId: session.id, ...(context ? { videoRecreationAsset: { ...context, taskNodeId: session.id, signature } } : {}), status: '已生成', ...(kind === 'image' ? { imageMediaId: mediaId } : kind === 'audio' ? { audioMediaId: mediaId } : { videoMediaId: mediaId }), ...(sourceUrl && /^https?:\/\//i.test(sourceUrl) ? { mediaSourceUrl: sourceUrl } : {}) } })
+          if (kind !== 'audio') setGenerationHistory(current => [...current, { id: `history-${mediaId}`, createdAt, prompt: context?.request?.prompt || `视频复刻 · ${label}`, model: context?.request?.modelName || '视频复刻', imageUrl: '', fileName, projectId: session.origin.projectId, mediaId, kind, sourceUrl: sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : undefined }])
+          return { mediaId, nodeId, signature, request: context?.request }
+        }}
+        onSettings={openApiSettings} onClose={() => setVideoRecreationSessions(current => current.filter(session => session.id !== videoRecreationSession.id))} />)}
+      {!videoRecreationSession && currentRecreationNodes.some(node => !node.data.videoRecreation?.result?.mediaId) && <button type="button" className="recreation-resume-entry" onClick={() => { void openVideoRecreation().catch(error => setToastMessage(error instanceof Error ? error.message : '恢复复刻任务失败')) }}><History size={16}/><span>视频复刻 · {currentRecreationNodes.filter(node => !node.data.videoRecreation?.result?.mediaId).length} 个任务可继续</span></button>}
       <AnimatePresence>
         {promptLibraryOpen && <Suspense fallback={<div className="prompt-library-backdrop"><div className="prompt-library-state"><span className="prompt-library-spinner" /><strong>正在打开灵感库…</strong></div></div>}><PromptLibraryPanel
           open
@@ -18874,8 +19896,10 @@ function App() {
                 </div>
                 <label className="asset-library-search">
                   <Search size={15} />
-                  <input value={assetSearch} placeholder="搜索资产" aria-label="搜索资产" onChange={(event) => setAssetSearch(event.target.value)} />
+                  <input value={assetSearch} placeholder="搜索名称、标签或素材类型" aria-label="搜索资产" onChange={(event) => setAssetSearch(event.target.value)} />
                 </label>
+                <AgentSelect className="asset-kind-filter" variant="floating" ariaLabel="筛选资产类型" placeholder="所有类型" icon={<Layers3 size={14}/>} value={assetKindFilter} options={[{value:'all',label:'所有类型'},{value:'image',label:'图片'},{value:'video',label:'视频'},{value:'text',label:'文本'},{value:'group',label:'组合'}]} onChange={setAssetKindFilter}/>
+                <button type="button" className={`asset-action-button ${assetDetailsOpen ? 'is-active' : ''}`} disabled={!selectedAssetId || savedAssets.find(asset => asset.id === selectedAssetId)?.type === 'group'} onClick={() => setAssetDetailsOpen(value => !value)}><Settings2 size={15} />素材规范</button>
                 <button type="button" className="asset-action-button" onClick={() => setCreatingFolder(true)}><FolderPlus size={15} />新建文件夹</button>
                 <button type="button" className="asset-action-button is-primary" onClick={() => assetUploadInputRef.current?.click()}><Upload size={15} />上传图片</button>
                 <div className="library-page-control"><button disabled={assetLibraryPage <= 1} onClick={() => setAssetLibraryPage((page) => page - 1)}><ChevronLeft size={14} /></button><span>{assetLibraryPage} / {assetLibraryTotalPages}</span><button disabled={assetLibraryPage >= assetLibraryTotalPages} onClick={() => setAssetLibraryPage((page) => page + 1)}><ChevronRight size={14} /></button></div>
@@ -18901,41 +19925,12 @@ function App() {
                 )}
               </div>
 
-              <div className="asset-library-body">
-                <aside className="asset-folder-sidebar">
-                  <button type="button" className={activeAssetFolderId === 'all' ? 'is-active' : ''} onClick={() => setActiveAssetFolderId('all')}>
-                    <Library size={15} /><span>全部资产</span><small>{savedAssets.length}</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={activeAssetFolderId === 'unfiled' ? 'is-active' : ''}
-                    onClick={() => setActiveAssetFolderId('unfiled')}
-                    onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
-                    onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const id = event.dataTransfer.getData('application/x-disy-asset'); if (id) moveAssetToFolder(id, null) }}
-                  >
-                    <FileImage size={15} /><span>未归档</span><small>{savedAssets.filter((asset) => !asset.folderId).length}</small>
-                  </button>
-                  <div className="asset-folder-label">文件夹</div>
-                  {assetFolders.map((folder) => (
-                    <button
-                      type="button"
-                      key={folder.id}
-                      className={activeAssetFolderId === folder.id ? 'is-active' : ''}
-                      onClick={() => setActiveAssetFolderId(folder.id)}
-                      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
-                      onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const id = event.dataTransfer.getData('application/x-disy-asset'); if (id) moveAssetToFolder(id, folder.id) }}
-                    >
-                      <Folder size={15} /><span><OriginalText>{folder.name}</OriginalText></span><small>{savedAssets.filter((asset) => asset.folderId === folder.id).length}</small>
-                    </button>
-                  ))}
-                  {creatingFolder && (
-                    <form className="asset-folder-create" onSubmit={(event) => { event.preventDefault(); createAssetFolder() }}>
-                      <input autoFocus value={newFolderName} maxLength={20} placeholder="文件夹名称" onChange={(event) => setNewFolderName(event.target.value)} />
-                      <button type="submit" aria-label="确认新建"><Check size={14} /></button>
-                      <button type="button" aria-label="取消新建" onClick={() => { setCreatingFolder(false); setNewFolderName('') }}><X size={14} /></button>
-                    </form>
-                  )}
-                </aside>
+              <div className={`asset-library-body ${assetDetailsOpen && selectedAssetId ? 'has-details' : ''}`}>
+                <AssetFolderSidebar folders={assetFolders} assets={savedAssets} activeId={activeAssetFolderId} creating={creatingFolder} onCreating={setCreatingFolder} onSelect={setActiveAssetFolderId} onCreate={createAssetFolder}
+                  onRename={(id,name)=>{try{return persistAssetFolders(assetFolders.map(folder=>folder.id===id?{...folder,name:assetFolderName(name,assetFolders,id)}:folder))}catch(error){setToastMessage(error instanceof Error?error.message:'无法重命名');return false}}}
+                  onReorder={(id,direction)=>{const next=[...assetFolders],index=next.findIndex(folder=>folder.id===id),target=index+direction;if(index<0||target<0||target>=next.length)return;[next[index],next[target]]=[next[target],next[index]];persistAssetFolders(next)}}
+                  onRemove={async id=>{const saved=await assetGuidelineQueueRef.current.run({projectId:'shared',canvasId:'assets'},()=>commitSavedAssets(unfileAssets(savedAssetsRef.current,id),'素材已移至未归档'));if(!saved)return false;const removed=persistAssetFolders(assetFolders.filter(folder=>folder.id!==id));if(removed&&activeAssetFolderId===id)setActiveAssetFolderId('unfiled');return removed}}
+                  onMoveAsset={moveAssetToFolder} />
 
                 <div className="asset-library-content" style={{ '--asset-thumbnail-size': `${assetThumbnailSize}px` } as React.CSSProperties}>
                   {groupedAssets.length ? groupedAssets.map(([date, assets]) => (
@@ -18951,7 +19946,7 @@ function App() {
                               draggable
                               className={`asset-library-card ${selectedAssetId === asset.id || selectedAssetIds.includes(asset.id) ? 'is-selected' : ''}`}
                               title={`${asset.title || asset.data?.title || '未命名资产'} · 可拖入文件夹或画布`}
-                              onClick={() => setSelectedAssetId(asset.id)}
+                              onClick={() => { setSelectedAssetId(asset.id); setAssetDetailsOpen(asset.type !== 'group') }}
                               onDoubleClick={() => {
                                 if (previewUrl) setLibraryPreview({ kind: 'asset', id: asset.id })
                               }}
@@ -18982,7 +19977,7 @@ function App() {
                             >
                               <div className="asset-library-thumbnail">
                                 {previewUrl ? (asset.data?.kind === 'video'
-                                  ? <video src={previewUrl} aria-label={asset.title || asset.data.fileName || '视频资产'} muted playsInline preload="auto" />
+                                  ? <VideoReferenceThumbnail reference={{mediaId:asset.data.videoMediaId,url:previewUrl}} name={asset.title||asset.data.fileName||'视频资产'} lazy/>
                                   : <img src={previewUrl} alt="" draggable={false} loading="lazy" decoding="async" />) : (
                                   <div className="asset-library-placeholder">
                                     {asset.type === 'group' ? <Box size={24} /> : <Type size={24} />}
@@ -19012,6 +20007,7 @@ function App() {
                                 </div>
                               </div>
                               <span>{asset.title || asset.data?.fileName || asset.data?.title || '未命名资产'}</span>
+                              {asset.type !== 'group' && <button className={`asset-card-brief ${asset.brief ? 'has-brief' : ''}`} type="button" draggable={false} onClick={event => { event.stopPropagation(); setSelectedAssetId(asset.id); setAssetDetailsOpen(true) }}><Settings2 size={13} /><span>{asset.brief ? '编辑素材规范' : '设置素材规范'}</span>{asset.brief && <Check size={12} />}</button>}
                             </div>
                           )
                         })}
@@ -19025,6 +20021,23 @@ function App() {
                     </div>
                   )}
                 </div>
+                {assetDetailsOpen && (() => {
+                  const asset = savedAssets.find(item => item.id === selectedAssetId)
+                  if (!asset || asset.type === 'group') return null
+                  return <AssetBriefFields key={asset.id} title={asset.title || asset.data?.title || '未命名素材'} preview={getAssetPreviewUrl(asset)} video={asset.data?.kind === 'video'} videoMediaId={asset.data?.videoMediaId} tags={asset.tags} brief={asset.brief} draft={assetBriefDrafts[asset.id]}
+                    onChange={value => setAssetBriefDrafts(current => ({ ...current, [asset.id]: { ...current[asset.id], value } }))}
+                    onTagsChange={tags=>setAssetBriefDrafts(current=>({...current,[asset.id]:{value:current[asset.id]?current[asset.id].value:asset.brief,tags}}))}
+                    onSave={async (brief,tags) => {
+                      const success = await assetGuidelineQueueRef.current.run({ projectId: 'shared', canvasId: 'assets' }, () => commitSavedAssets(savedAssetsRef.current.map(item => item.id === asset.id ? { ...item, brief, tags:normalizeAssetTags(tags??[]), data: item.data ? { ...item.data, assetBrief: brief } : undefined } : item), '素材规范已保存'))
+                      if (success) {
+                        setAssetBriefDrafts(current => { const next = { ...current }; delete next[asset.id]; return next })
+                        setNodes(current => current.map(node => node.data.assetSourceId === asset.id ? { ...node, data: { ...node.data, assetBrief: brief } } : node))
+                      }
+                      return success
+                    }}
+                    onClose={() => setAssetDetailsOpen(false)}
+                    onPlace={() => { placeAssetOnCanvas(asset.id, screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })); setAssetLibraryOpen(false) }} />
+                })()}
               </div>
             </motion.section>
           </motion.div>
@@ -19629,7 +20642,7 @@ function App() {
                 <div>
                   <span className="eyebrow">设置</span>
                   <h2 id="api-dialog-title">{apiSettingsView === 'language' ? '语言与显示' : apiSettingsView === 'storage' ? '存储空间' : 'API 设置'}</h2>
-                  <p>{apiSettingsView === 'language' ? '按你的习惯调整界面语言。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
+                  <p>{apiSettingsView === 'language' ? '调整界面外观、语言与材质。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
                 </div>
                 <button aria-label="关闭设置" className="modal-close" onClick={() => setApiOpen(false)}>
                   <X size={18} />
@@ -19733,9 +20746,9 @@ function App() {
 
                   {choosingApiProvider && <section className="api-provider-presets" aria-label="选择 API 厂商">
                     <header><strong>选择 API 厂商</strong><span>选择后自动填写连接地址</span></header>
-                    <div className="api-provider-list">{API_PROVIDER_PRESETS.map((preset) => {
+                    <div className="api-provider-list">{API_PROVIDER_CHOICES.map((preset) => {
                       const selected = apiPresetId === preset.id || (!apiPresetId && apiActiveProvider?.id === preset.id)
-                      return <div className={`api-provider-card${selected ? ' is-active' : ''}${preset.id === 'custom' ? ' is-custom' : ''}`} key={preset.id}>
+                      return <div className={`api-provider-card${selected ? ' is-active' : ''}${preset.featured ? ' is-featured' : ''}${preset.id === 'custom' ? ' is-custom' : ''}`} key={preset.id}>
                         <button type="button" aria-pressed={selected} disabled={savingApiConnection} onClick={() => applyApiProviderPreset(preset)}>
                           <b aria-hidden="true">{preset.badge}</b>
                           <span><strong>{preset.name}</strong><small>{preset.featured ? '开发者自用厂商' : preset.detail}</small></span>
@@ -19802,6 +20815,7 @@ function App() {
                   </section>
                   </>}
 
+                  {/https?:\/\/(?:www\.)?hfsyapi\.cn(?:[/:]|$)/i.test(apiDraft.baseUrl)&&<HfsyHostingCheck baseUrl={apiDraft.baseUrl} apiKey={apiDraft.apiKey} disabled={apiConnectionBusy}/>}
                   </div></div>
                   {!choosingApiProvider && (!apiAccountOnly || accountAuthorized) && <section className="api-model-catalog" aria-label="模型目录">
                     <header className="api-catalog-header">
@@ -19846,7 +20860,7 @@ function App() {
                         <div key={model.id} className={`api-model-row ${model.enabled ? 'is-enabled' : ''}`}>
                           <button type="button" className="api-model-main" aria-pressed={model.enabled} disabled={apiConnectionBusy} onClick={() => toggleApiModelEnabled(model)}>
                             <span className="api-model-type">{MODEL_CAPABILITY_LABELS[model.capability].slice(0, 1)}</span>
-                            <span><strong title={model.name}>{formatModelDisplayName(model.name, { video: model.capability === 'video' })}</strong><small title={model.id}>{model.id}</small></span>
+                            <span><strong title={model.name}>{formatModelDisplayName(model.name, { video: model.capability === 'video' })}</strong><small title={model.id}>{model.id}</small><small className="model-introduction" title={modelIntroduction(model)}>{modelKeyFacts(apiDraft.baseUrl, model)}</small></span>
                             <span className="api-model-check">{model.enabled && <Check size={13} />}</span>
                           </button>
                           {!apiAccountOnly && <ApiModelCapabilitySelect
@@ -19857,6 +20871,8 @@ function App() {
                               setDraftModels((current) => current.map((item) => item.id === model.id ? { ...item, capability } : item))
                             }}
                           />}
+                          <ModelInformation model={model} baseUrl={apiDraft.baseUrl} />
+                          {model.capability==='audio'&&!apiAccountOnly&&!/^seed-audio-1\.5$/i.test(model.id)&&<details className="api-audio-protocol"><summary>音频接口设置</summary><AgentSelect variant="floating" ariaLabel={'音频协议 '+model.name} icon={null} placeholder="按模型自动识别" value={model.audioProtocol||'auto'} options={[{value:'auto',label:'按模型自动识别'},{value:'seed',label:'Seed Audio 兼容接口'},{value:'speech',label:'OpenAI 兼容配音接口'},{value:'minimax',label:'MiniMax 官方配音接口'},{value:'task',label:'自有异步音频接口'}]} onChange={value=>setDraftModels(current=>current.map(item=>item.id===model.id?{...item,audioProtocol:value==='auto'?undefined:value as AudioProtocol}:item))}/></details>}
                         </div>
                       ))}
                       {!draftModels.length && <div className="api-model-empty"><Sparkles size={20} /><strong>还没有模型目录</strong><span>填写当前连接后，点击“获取当前连接模型”。系统不会请求其他连接。</span></div>}
@@ -19903,6 +20919,7 @@ function App() {
         }} />}
       {projectDialogNode}
     </div>
+    </ReferenceAudioLibrary.Provider>
   )
 }
 

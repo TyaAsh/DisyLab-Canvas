@@ -1,0 +1,135 @@
+{
+  "generator": "built-in image_gen",
+  "styles": [
+    {
+      "id": "retro-symmetry",
+      "name": "复古对称美学",
+      "styleGuide": "正面居中、严谨对称构图，复古布景，柔和粉彩与暖色胶片质感，克制且略带诙谐的电影氛围。"
+    },
+    {
+      "id": "3d-animation",
+      "name": "3D动画风",
+      "styleGuide": "院线三维动画电影质感，鲜明的形体轮廓与自然表演；毛发、织物和硬表面材质层次清晰，柔和全局光照与电影布光，保留角色设计感。",
+      "prompt": "An original theatrical-quality stylized 3D animated feature film still. Art direction reference: the appealing anthropomorphic animal modeling of Disney Zootopia combined with the clean shape language, expressive acting and sophisticated physically based soft lighting of Big Hero 6. Create an ORIGINAL adult river-otter inventor character, not any existing Disney character. Medium-wide eye-level cinematic shot, 16:9, full frame. The otter has a clearly designed sculpted silhouette: an elongated rounded muzzle, compact slightly pear-shaped torso, tapered limbs and distinct small ears, natural expressive dark eyes with visible lids and asymmetric brows, friendly mature personality, NOT chibi, not giant glassy eyes. Carefully groomed short dense chestnut fur in coherent clumps with a lighter cream muzzle and chest, controlled detail that supports the underlying appealing forms, no photoreal wild animal or excessive flyaway hair. Wearing a simple teal canvas utility jacket with believable seams and slightly rolled sleeves. It leans forward in a lively asymmetric three-quarter pose at a clutter-free rooftop greenhouse workbench, gently adjusting the wing of a small handmade yellow mechanical bird with one paw, looking at it with a subtle delighted half-smile. No humans. A rich but readable invented contemporary animal-city environment in the background, warm peach rooftops, cool blue-gray elevated tram and rounded city architecture, softly defocused to keep the otter dominant. Strong unified production design, confident broad shapes, beautiful clean facial rig expression, soft subtle skin/fur subsurface response, woven fabric and matte painted metal clearly different materials. Warm late-afternoon key light, broad cool sky fill and very gentle rim light, physically convincing contact shadows and soft global illumination. Film-quality CGI modeling and rendering, grounded appealing animation proportions, nuanced textures, restrained saturated accent colors. NOT a photorealistic raccoon in a costume, NOT a stuffed toy, NOT a plastic collectible figurine, NOT an AI mascot, no oily fur, no decorative glitter, no ornate steampunk costume, no comic ink lines or halftone dots. Keep head, both paws, mechanical bird and useful torso visible inside safe central composition. No text, logos, labels, borders or watermark.",
+      "generationDesignLanguage": "【导演设置】\n视觉风格：3D动画风。院线三维动画电影质感，鲜明的形体轮廓与自然表演；毛发、织物和硬表面材质层次清晰，柔和全局光照与电影布光，保留角色设计感。\nFeature-film stylized 3D animation. Sculpted appealing silhouettes and a clear hierarchy of broad, medium and fine shapes; intentional anatomy and expressive facial proportions with readable eyelids, brows and asymmetric acting. Groom fur in coherent clumps that support the underlying shapes; keep cloth weave, matte paint, metal and translucent surfaces physically distinct. Use physically based material response, soft global illumination, believable contact shadows, controlled subsurface scattering and cinematic key/fill/rim relationships. Preserve designed animation forms rather than photographic anatomy. Avoid plastic collectible toys, stuffed-animal texture, generic glossy mascots, chibi proportions, oversized glass eyes, comic ink outlines or halftone overlays. Adapt palette, setting and subject to the user’s scene instead of forcing a particular animal, costume or time of day.\n风格继承范围：造型设计、材质表现、光影组织、笔触与渲染语言。主体身份、物种、服装、动作、场景、构图和叙事由用户当前提示词决定，不复制预览图的具体内容。内容参考用于保留身份与结构，最终视觉表现遵循所选风格。",
+      "previewVersion": 4,
+      "referenceSources": [
+        "https://www.disneyanimation.com/films/zootopia/",
+        "https://www.disneyanimation.com/films/big-hero-6/",
+        "https://disneyanimation.com/publications/from-armadillo-to-zebra-creating-the-diverse-characters-and-the-world-of-zootopia/"
+      ]
+    },
+    {
+      "id": "digital-realism-comic",
+      "name": "数字写实漫画",
+      "styleGuide": "三维动画与二维手绘融合的电影画面：角色具有明确设计感与立体体积，以雕塑般的面部、发束和块面光影塑形，材质呈手绘上色质感，避免真人照片叠描边。人物、衣物及布景融入少量断续墨线和手绘排线；仅在深暗部使用细网点，高光边缘带克制的印刷套色偏移。暖金色阳光与青蓝阴影构成冷暖对照，保留空间纵深、硬边投影和漫画印刷质感。",
+      "prompt": "Create one original cinematic 16:9 frame in the VISUAL RENDERING LANGUAGE of the attached reference frames, not their webpage layout or black letterbox. The references show stylized dimensional animated characters and physical 3D sets, with deliberate hard-edged painted/cel shaded planes and integrated sketch marks; NOT a photograph with a cartoon filter. Aim for the sophisticated 2D hand-painted plus 3D comic film language associated with Spider-Man: Across the Spider-Verse. Original scene: a young adult Black man with an angular appealing face and short irregular twisted curly hair, rust orange sweatshirt, sits sideways in a worn mustard-yellow sofa in an artist's sunlit apartment, concentrating while gently repairing a small portable blue radio on the coffee table. Medium-wide 35mm cinematic composition, table and radio in foreground and character in midground, original pose and set dressing. Strong late afternoon golden sunlight and shape-driven shadows; cooler teal shadows for color contrast. Clearly designed 3D character proportions, sculpted cheek and nose planes, simplified expressive eyes, sculptural hair clumps. Skin and cloth are painted CG, not photographic skin pores. Sofa fabric, wall and shirt carry sparse intentional little hand drawn hatches, tiny broken ink lines and painted edge accents embedded in the surface. Lighting has bold graphic hard-shadow shapes with controlled cel-like midtones while retaining volume and depth. Occasional deep shadow halftones, extremely restrained CMYK registration on a few edges. Specific film-quality art direction, casual lived-in room, polished yet hand-crafted, mature and quiet. NO photorealistic person, NO photo tracing, NO overall noise filter, NO watercolor, NO thick outlines around everything, NO glossy plastic mascot. No logos, words, captions, watermark, UI or black bars. Fill the entire image.",
+      "generationDesignLanguage": "【导演设置】\n视觉风格：数字写实漫画。三维动画与二维手绘融合的电影画面：角色具有明确设计感与立体体积，以雕塑般的面部、发束和块面光影塑形，材质呈手绘上色质感，避免真人照片叠描边。人物、衣物及布景融入少量断续墨线和手绘排线；仅在深暗部使用细网点，高光边缘带克制的印刷套色偏移。暖金色阳光与青蓝阴影构成冷暖对照，保留空间纵深、硬边投影和漫画印刷质感。\nDimensional hand-painted CG and graphic comic-film rendering. Sculpted designed forms, expressive simplified facial geometry, sculptural hair masses and coherent 3D perspective; paint the material and tonal planes rather than tracing a photograph. Confident graphic hard-edged shadow shapes with controlled cel-like midtones, retaining volume, depth and convincing contact. Embed sparse broken ink accents and small intentional hand-drawn hatches in skin, fabric and set surfaces; fine halftone only in selected deep shadows and very restrained CMYK registration at occasional edges. Use cinematic warm/cool lighting separation appropriate to the scene. Avoid photographic skin pores, photo-plus-outline filters, uniform noise overlays, flat cartoons, thick outlines around every edge and glossy plastic. Keep the user’s subject, identity, action, setting and composition independent of the preview.\n风格继承范围：造型设计、材质表现、光影组织、笔触与渲染语言。主体身份、物种、服装、动作、场景、构图和叙事由用户当前提示词决定，不复制预览图的具体内容。内容参考用于保留身份与结构，最终视觉表现遵循所选风格。"
+    },
+    {
+      "id": "healing-anime",
+      "name": "治愈日漫风",
+      "styleGuide": "手绘日式动画，清透自然光、水彩般背景、细腻云层与植被，温柔日常叙事和宁静治愈氛围。"
+    },
+    {
+      "id": "hongkong-night",
+      "name": "港夜迷离风",
+      "styleGuide": "港式都市夜景，霓虹与湿润街道反射，青绿和暖红交织，浅景深、胶片颗粒，朦胧而孤独的电影气息。"
+    },
+    {
+      "id": "gothic-horror",
+      "name": "哥特式恐怖",
+      "styleGuide": "哥特建筑、尖拱与阴影，冷色低调照明，薄雾、烛光与强烈明暗对照，压抑神秘但不依赖血腥画面。"
+    },
+    {
+      "id": "shaw-wuxia",
+      "name": "邵氏武侠风",
+      "styleGuide": "复古武侠电影布景，古典服饰与江湖意境，鲜明色彩、戏剧化灯光、宽银幕构图及老胶片质感。"
+    },
+    {
+      "id": "psychedelic-youth",
+      "name": "美式迷幻青春",
+      "styleGuide": "美式青春电影，梦幻紫蓝与洋红光影、柔焦光晕、细腻颗粒，强烈的青春情绪与迷离夜色。"
+    },
+    {
+      "id": "liminal-space",
+      "name": "异常阈限空间",
+      "styleGuide": "空旷无人、似曾相识的过渡空间，重复的建筑结构和人工灯光，过分整洁的环境，安静、超现实且微妙不安。"
+    }
+  ],
+  "camera": [
+    {
+      "id": "base",
+      "prompt": "Full-frame digital cinema camera, rectilinear spherical lens, 35mm focal length, f/5.6. Natural realistic photographic colors, moderate depth of field. Wide environmental portrait."
+    },
+    {
+      "id": "lens-spherical",
+      "prompt": "A rectilinear spherical cinema lens, 35mm at f/2.8, full-frame digital camera. Straight architectural lines, round circular out-of-focus highlights, natural perspective."
+    },
+    {
+      "id": "lens-anamorphic",
+      "prompt": "A professional anamorphic cinema lens, 35mm equivalent at f/2.8. Genuine anamorphic optical character: oval background bokeh and fine horizontal blue streak flare from practical lamps. Keep image 16:9, no black bars."
+    },
+    {
+      "id": "lens-macro",
+      "prompt": "True 1:1 macro photograph of one brass clasp on aged caramel leather suitcase. Close detail of machined brass, patina, stitches and pores at one focus plane, natural optical depth falloff into warm bokeh. 100mm f/4 soft window light. One clasp only, no people, hands or faces. 16:9."
+    },
+    {
+      "id": "lens-fisheye",
+      "prompt": "An ultra-wide fisheye lens, 12mm equivalent, camera low and near the traveler. Strong characteristic barrel distortion: arches curve towards frame edges, expansive view, dramatic near-far perspective. The person remains recognizable. No circular black border."
+    },
+    {
+      "id": "focal-18",
+      "prompt": "Full-frame digital camera, spherical 18mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Show a significantly wider field of view, expanding architecture left and right and showing more floor, the woman occupies less frame area with strong near/far separation. The optical field of view MUST visibly demonstrate 18mm."
+    },
+    {
+      "id": "focal-24",
+      "prompt": "Full-frame digital camera, spherical 24mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Show a significantly wider field of view, expanding architecture left and right and showing more floor, the woman occupies less frame area with strong near/far separation. The optical field of view MUST visibly demonstrate 24mm."
+    },
+    {
+      "id": "focal-35",
+      "prompt": "Full-frame digital camera, spherical 35mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Natural moderately wide environmental portrait with the entire woman and station visible. The optical field of view MUST visibly demonstrate 35mm."
+    },
+    {
+      "id": "focal-50",
+      "prompt": "Full-frame digital camera, spherical 50mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Significantly narrow the field of view: progressively tighter portrait of the woman, less surrounding architecture, believable telephoto framing and spatial compression. The optical field of view MUST visibly demonstrate 50mm."
+    },
+    {
+      "id": "focal-85",
+      "prompt": "Full-frame digital camera, spherical 85mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Significantly narrow the field of view: progressively tighter portrait of the woman, less surrounding architecture, believable telephoto framing and spatial compression. The optical field of view MUST visibly demonstrate 85mm."
+    },
+    {
+      "id": "focal-135",
+      "prompt": "Full-frame digital camera, spherical 135mm lens at f/5.6. Keep the camera physically at the same original position, do not compensate camera distance. Significantly narrow the field of view: progressively tighter portrait of the woman, less surrounding architecture, believable telephoto framing and spatial compression. The optical field of view MUST visibly demonstrate 135mm."
+    },
+    {
+      "id": "aperture-1.4",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/1.4. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. True very shallow optical depth of field: natural soft defocus of the distant counter and lamps, smooth round bokeh, foreground also naturally defocused, accurate photographic focus falloff. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "aperture-2.8",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/2.8. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. True very shallow optical depth of field: natural soft defocus of the distant counter and lamps, smooth round bokeh, foreground also naturally defocused, accurate photographic focus falloff. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "aperture-4",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/4. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. Moderate depth of field: woman sharp, near station detail fairly clear, far architecture gently out of focus. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "aperture-5.6",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/5.6. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. Moderate depth of field: woman sharp, near station detail fairly clear, far architecture gently out of focus. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "aperture-8",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/8. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. Deep depth of field: woman, suitcase, counter, arches and distant lamps all clear with detailed architectural lines. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "aperture-11",
+      "prompt": "Full-frame digital camera, spherical 50mm lens, optical aperture f/11. Keep the woman sharply in focus and use a foreground suitcase edge with background station details at different distances. Deep depth of field: woman, suitcase, counter, arches and distant lamps all clear with detailed architectural lines. Do NOT apply a flat fake blur mask."
+    },
+    {
+      "id": "lens-black-diffusion",
+      "prompt": "Preserve the same woman, clothing and station as the spherical portrait. Apply a black diffusion optical filter: highlight halation around practical lamps, gentle bloom, softer contrast and creamy highlights while retaining recognizable eyes, face, hair and stitching. No flat gaussian blur. 16:9, no labels or watermark."
+    }
+  ],
+  "cameraNote": "Pre-rendered illustrations of individual optical parameters; not simulations of every combined setting."
+}

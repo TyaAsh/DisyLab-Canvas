@@ -13,7 +13,7 @@ type DialogOptions = {
 type DialogState = DialogOptions & { mode: 'confirm' | 'alert' }
 
 const backdropClass = 'fixed inset-0 z-[var(--z-critical)] grid place-items-center bg-[rgba(2,4,3,.78)] p-[22px] backdrop-blur-[10px]'
-const dialogClass = 'w-[min(430px,100%)] rounded-[18px] border border-[var(--disy-glass-border)] bg-[var(--disy-glass-panel)] p-[18px] text-ink shadow-[var(--disy-glass-shadow)]'
+const dialogClass = 'project-dialog w-[min(430px,100%)] rounded-[18px] border border-[var(--disy-glass-border)] bg-[var(--disy-glass-panel)] p-[18px] text-ink shadow-[var(--disy-glass-shadow)]'
 const headerClass = 'flex h-8 items-center justify-between'
 const iconClass = 'grid size-8 place-items-center rounded-[10px] bg-[var(--accent-soft)] text-accent'
 const closeClass = 'grid size-[30px] place-items-center rounded-[9px] bg-transparent text-muted transition-colors hover:bg-white/6 hover:text-ink'

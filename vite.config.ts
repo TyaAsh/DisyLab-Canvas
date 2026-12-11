@@ -20,6 +20,7 @@ import { pipeline } from 'node:stream/promises'
 import { onRequestGet as serveToolboxMedia } from './functions/toolbox/media.js'
 import { onRequest as relayProvider } from './functions/provider/[[path]].js'
 import { mediaHostAllowed } from './functions/apiyi/media.js'
+import { readMediaWithFallback } from './scripts/mediaRelayTransport.ts'
 
 const rightsBanner = '/*! DisyLab v2.0.0 | Copyright (c) 2026 DisyLab. All rights reserved. | LicenseRef-DisyLab-Proprietary | ash::tya origin build | Unauthorized commercial use, redistribution, white-labeling, relicensing, or removal of this notice is prohibited. | Repository: https://github.com/TyaAsh/DisyLab-Canvas */'
 
@@ -39,13 +40,14 @@ function localProxyIsAvailable() {
   })
 }
 
-function requestThroughLocalProxy(target: URL, method: string, headers: Headers, body?: Buffer) {
+function requestThroughLocalProxy(target: URL, method: string, headers: Headers, body?: Buffer, signal?: AbortSignal) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
     const connect = http.request({
       hostname: localProxyUrl.hostname,
       port: Number(localProxyUrl.port || 80),
       method: 'CONNECT',
       path: `${target.hostname}:${target.port || 443}`,
+      signal,
     })
     connect.once('connect', (connectResponse, socket, head) => {
       if (connectResponse.statusCode !== 200) {
@@ -55,6 +57,10 @@ function requestThroughLocalProxy(target: URL, method: string, headers: Headers,
       }
       if (head.length) socket.unshift(head)
       const secureSocket = tls.connect({ socket, servername: target.hostname })
+      const cancel = () => secureSocket.destroy(new Error('媒体下载已取消'))
+      signal?.addEventListener('abort', cancel, { once: true })
+      secureSocket.once('close', () => signal?.removeEventListener('abort', cancel))
+      if (signal?.aborted) cancel()
       secureSocket.once('secureConnect', () => {
         const agent = new https.Agent({ keepAlive: false })
         agent.createConnection = () => secureSocket
@@ -65,6 +71,7 @@ function requestThroughLocalProxy(target: URL, method: string, headers: Headers,
           method,
           headers: Object.fromEntries(headers.entries()),
           agent,
+          signal,
         }, (upstreamResponse) => {
           const chunks: Buffer[] = []
           upstreamResponse.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
@@ -165,6 +172,25 @@ const apiYiMediaRelayPlugin: Plugin = {
     installGatewayRelay('/apiyi/wan')
     installGatewayRelay('/apiyi/veo')
     installGatewayRelay('/apiyi/openai')
+    server.middlewares.use('/hfsy-reference-relay', async (request, response, next) => {
+      if (request.method !== 'POST') return next()
+      try {
+        const body = await readBody(request)
+        if (body.length > 24 * 1024 * 1024) { response.statusCode = 413; response.end('reference too large'); return }
+        const target = new URL('https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+        const headers = new Headers()
+        for (const name of ['authorization', 'content-type', 'x-disylab-hfsy-base']) {
+          const value = request.headers[name]
+          if (typeof value === 'string') headers.set(name, value)
+        }
+        const result = await readMediaWithFallback(
+          signal => fetch(target, { method: 'POST', headers, body, redirect: 'error', signal }).then(async r => ({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) })),
+          async signal => { if (!await localProxyIsAvailable()) throw new Error('本地代理不可用'); return requestThroughLocalProxy(target, 'POST', headers, body, signal) },
+          { timeoutMs: 55_000 },
+        )
+        response.statusCode = result.status; response.setHeader('content-type', 'application/json'); response.setHeader('cache-control', 'no-store'); response.end(result.body)
+      } catch { response.statusCode = 502; response.end(JSON.stringify({ error: { message: '参考素材上传通道暂不可用，可重试上传。' } })) }
+    })
     server.middlewares.use('/hfsy', async (request, response, next) => {
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].includes(request.method ?? '')) return next()
       try {
@@ -199,7 +225,12 @@ const apiYiMediaRelayPlugin: Plugin = {
         const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await readBody(request)
         const target = new URL(upstreamPath, rootCatalogRequest || rootUploadRequest ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
         const proxyAvailable = await localProxyIsAvailable()
-        const upstream = proxyAvailable
+        const upstream = upstreamPath === 'files/image-upload' && request.method === 'POST'
+          ? await readMediaWithFallback(
+            signal => fetch(target, { method: 'POST', headers, body, signal, redirect: 'error' }).then(async result => ({ status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer()) })),
+            async signal => { if (!proxyAvailable) throw new Error('本地代理不可用'); return requestThroughLocalProxy(target, 'POST', headers, body, signal) },
+            { timeoutMs: 55_000 },
+          ) : proxyAvailable
           ? await requestThroughLocalProxy(target, request.method!, headers, body)
           : await fetch(target, { method: request.method, headers, body }).then(async (result) => ({
               status: result.status,
@@ -290,14 +321,18 @@ const apiYiMediaRelayPlugin: Plugin = {
             const value = Array.isArray(authorization) ? authorization[0] : authorization
             if (value?.startsWith('Bearer ')) relayHeaders.set('Authorization', value)
           }
-          const proxyAvailable = await localProxyIsAvailable()
-          const currentUpstream = proxyAvailable
-            ? await requestThroughLocalProxy(targetUrl, 'GET', relayHeaders)
-            : await fetch(targetUrl, { headers: relayHeaders, redirect: 'manual' }).then(async (result) => ({
+          const currentUpstream = await readMediaWithFallback(
+            signal => fetch(targetUrl, { headers: relayHeaders, redirect: 'manual', signal }).then(async (result) => ({
                 status: result.status,
                 headers: Object.fromEntries(result.headers.entries()),
                 body: Buffer.from(await result.arrayBuffer()),
-              }))
+              })),
+            async signal => {
+              if (!await localProxyIsAvailable()) throw new Error('本地代理不可用')
+              return requestThroughLocalProxy(targetUrl, 'GET', relayHeaders, undefined, signal)
+            },
+            { timeoutMs: /\.(?:png|jpe?g|webp|gif|avif)$/i.test(targetUrl.pathname) ? 18_000 : 40_000 },
+          )
           upstream = currentUpstream
           if (![301, 302, 303, 307, 308].includes(currentUpstream.status)) break
           const location = currentUpstream.headers.location

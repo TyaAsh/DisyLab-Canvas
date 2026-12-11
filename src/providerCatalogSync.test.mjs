@@ -18,9 +18,49 @@ test('explicit user disabling and enabling survives subsequent refreshes', () =>
   const after = sync.mergeProviderCatalog(before, [...before,model('deepseek-chat')], () => false)
   assert.equal(after[0].enabled,false); assert.equal(after[1].enabled,true); assert.equal(after[2].enabled,true)
 })
+
+test('complete catalogs apply the requested media defaults without keeping old automatic selections', () => {
+  const imageIds=['gpt-image-2','gpt-image-2.6','gpt-image-2.6-flare','gpt-image-2.6-sunburst','nano-banana-2','nano-banana-2.1','nano-banana-pro','seedream-5.5-3k']
+  const otherImageIds=['gpt-image-2.5','gpt-image-2.5-flare','gpt-image-2pro','flux-pro','gemini-3-pro-image-preview']
+  const videoIds=['sd-2-fast-480','sd-2.5-flash-720-fixed','wan-3.0-720','wan2.7-r2v','happywan-720','happywan-480-fixed-nv','happywan-720-fixed-nv','happywan-1080-fixed-nv','video-upscale']
+  const otherVideoIds=['minimax-h3','Doubao-Seedance-2.5','seedance-2.0','veo-3.1','gemini-omni-1.2-flash']
+  const incoming=[...imageIds,...otherImageIds].map(id=>({...model(id,true),capability:'image'})).concat([...videoIds,...otherVideoIds].map(id=>({...model(id,true),capability:'video'})))
+  const result=sync.recommendCatalogModels(incoming)
+  assert.equal(result.length,incoming.length)
+  assert.deepEqual(result.filter(x=>x.enabled).map(x=>x.id),[...imageIds,...videoIds])
+  const manual=sync.recommendCatalogModels(incoming.map(x=>({...x,manuallyEnabled:x.id==='flux-pro'?true:x.id==='minimax-h3'?false:undefined})))
+  assert.equal(manual.find(x=>x.id==='flux-pro').enabled,true)
+  assert.equal(manual.find(x=>x.id==='minimax-h3').enabled,false)
+})
+
+test('catalog refresh retains description metadata if the public pricing service is unavailable', () => {
+  const previous=[{...model('sd-2.5-flash-720-fixed',true),capability:'video',metadata:{description:'视频创作',price:{amount:2.6,currency:'CNY',unit:'request'}}}]
+  const next=sync.mergeProviderCatalog(previous,[{id:previous[0].id,name:previous[0].name,capability:'video'}],()=>false)
+  assert.deepEqual(next[0].metadata,previous[0].metadata)
+})
+
+test('HFSY marketplace metadata retains billing units and numeric model constraints', () => {
+  const result=catalog.parseHfsyMarketplaceCatalog({success:true,data:[{model_name:'sd-2.5-flash-720-fixed',description:'Flash 视频创作',tags:'视频',enable_groups:['default'],supported_endpoint_types:['openai'],quota_type:1,model_price:2.6,price_per_second_display:false,constraints:JSON.stringify({image_upload_limit:10,video_upload_limit:5,audio_upload_limit:5,prompt_max_length:10000,video_duration_options:[4,5,30],aspect_ratio_options:['9:16','16:9']})},{model_name:'minimax-h3',description:'图像驱动视频',tags:'视频',enable_groups:['default'],supported_endpoint_types:['openai'],quota_type:1,model_price:0.2,price_per_second_display:true,constraints:'null'}]})
+  const fixed=result.find(x=>x.id==='sd-2.5-flash-720-fixed')
+  assert.deepEqual(fixed.metadata.price,{amount:2.6,currency:'CNY',unit:'request'})
+  assert.equal(fixed.metadata.limits.images,10);assert.equal(fixed.metadata.limits.videos,5)
+  assert.deepEqual(fixed.metadata.limits.durations,[4,5,30])
+  assert.equal(result.find(x=>x.id==='minimax-h3').metadata.price.unit,'second')
+  assert.equal(catalog.readModelMetadata({description:'  model description  ',apiKey:'not-stored',price:{amount:-1,currency:'CNY',unit:'request'}}).description,'model description')
+  assert.equal(JSON.stringify(catalog.readModelMetadata({description:'info',apiKey:'secret'})).includes('secret'),false)
+})
 test('new catalogs remove retired models rather than retaining stale entries', () => {
   assert.deepEqual(sync.mergeProviderCatalog([model('gpt-4o',true)],[model('gpt-6.2-sol')],()=>false).map(item=>item.id), ['gpt-6.2-sol'])
   assert.throws(()=>sync.mergeProviderCatalog([model('gpt-4o',true)],[],()=>false), /空目录/)
+})
+
+test('HFSY global pricing does not lose audio models or untagged NV variants', () => {
+ const base={enable_groups:['default'],supported_endpoint_types:['openai']}
+ const result=catalog.parseHfsyMarketplaceCatalog({success:true,data:[{...base,model_name:'sd-2.5-1080-nv'},{...base,model_name:'seed-audio-1.5',tags:'音频'},{...base,model_name:'Doubao-Seedance-2.5',tags:'视频',constraints:{video_resolution_options:['480p','1080p'],video_upload_limit:10}},{...base,model_name:'old-model',tags:'视频',retired:true}]})
+ assert.equal(result.find(m=>m.id==='sd-2.5-1080-nv').capability,'video')
+ assert.equal(result.find(m=>m.id==='seed-audio-1.5').capability,'audio')
+ assert.deepEqual(result.find(m=>m.id==='Doubao-Seedance-2.5').metadata.limits.resolutions,['480p','1080p'])
+ assert.equal(result.some(m=>m.id==='old-model'),false)
 })
 test('randomized sync deadlines stay within 48–72 hours', () => {
   assert.equal(sync.nextCatalogCheck(0,0),48*3600000)
@@ -46,4 +86,22 @@ test('removed enabled models cannot return through recommendations or catalog re
   const incoming=[...previous,{...model('gateway-alias'),name:'MUSE Image'}]
   assert.deepEqual(sync.mergeProviderCatalog(previous,incoming,()=>true).map(x=>x.id),['gpt-6.2-sol'])
   assert.deepEqual(sync.mergeProviderCatalog(previous,[previous[0]],()=>true),[])
+})
+
+test('an audio model keeps its user-selected API protocol after a catalog refresh',()=>{
+ const previous=[{id:'custom-audio',name:'自有音频',capability:'audio',enabled:true,manuallyEnabled:true,audioProtocol:'task'}]
+ const next=sync.mergeProviderCatalog(previous,[{id:'custom-audio',name:'音频模型',capability:'audio'}],()=>true)
+ assert.equal(next[0].audioProtocol,'task');assert.equal(next[0].enabled,true)
+})
+
+test('fixed HappyWan prices charge per output, never multiply by video duration',()=>{
+ for(const [id,amount]of [['happywan-480-fixed-nv',3.9],['happywan-720-fixed-nv',8.9],['happywan-1080-fixed-nv',16.6]]){
+  const metadata=catalog.hfsyFixedWanMetadata(id)
+  assert.equal(metadata.price.unit,'request');assert.equal(metadata.price.amount,amount)
+  assert.equal(catalog.listedVideoCost(metadata,4).label,catalog.listedVideoCost(metadata,45).label)
+  assert.equal(catalog.listedVideoCost(metadata,45,2).label,'约 ¥'+(amount*2).toFixed(2))
+  const parsed=catalog.parseHfsyMarketplaceCatalog({success:true,data:[{model_name:id,tags:'视频',enable_groups:['default'],supported_endpoint_types:['openai'],quota_type:1,model_price:amount,price_per_second_display:false}]})
+  assert.deepEqual(parsed[0].metadata.price,metadata.price)
+ }
+ assert.equal(catalog.listedVideoCost({price:{amount:.3,currency:'CNY',unit:'second'}},10).label,'约 ¥3.00')
 })

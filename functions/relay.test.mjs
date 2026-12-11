@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { onRequest as mediaRelay, mediaHostAllowed } from './apiyi/media.js'
 import { onRequest as hfsyRelay } from './hfsy/[[path]].js'
 import { onRequest as providerRelay } from './provider/[[path]].js'
+import { onRequest as referenceUploadRelay } from './hfsy-reference-relay.js'
+
+test('local reference uploads preserve bytes and scoped authentication at the fixed hosting service', async t => {
+ const png=Buffer.from('89504e470d0a1a0a','hex')
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(String(url),'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets')
+  assert.equal(init.headers.get('authorization'),'Bearer test-only-key')
+  assert.equal(init.headers.has('cookie'),false)
+  assert.deepEqual(Buffer.from(await new Response(init.body).arrayBuffer()),png)
+  return Response.json({url:'https://disylab-hfsy-media.pages.dev/hfsy/reference-assets?id=stored'},{status:201})
+ })
+ const response=await referenceUploadRelay({request:new Request('https://app.test/hfsy-reference-relay?url=https://attacker.test/',{method:'POST',headers:{'content-type':'image/png',authorization:'Bearer test-only-key',cookie:'private=secret'},body:png})})
+ assert.equal(response.status,201)
+ assert.equal((await response.json()).url.endsWith('?id=stored'),true)
+ assert.equal((await referenceUploadRelay({request:new Request('https://app.test/hfsy-reference-relay')})).status,405)
+})
 
 test('HFSY R2 image results use the scoped media relay without changing signatures or forwarding credentials',async t=>{
   const host='38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com'
@@ -36,6 +52,23 @@ test('media relay accepts the actual HFSY Jianying download family without forwa
   assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*')
   assert.equal(await response.text(),'video bytes')
 })
+
+for (const host of ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev']) {
+test(`HFSY public R2 preview images are relayed using the exact confirmed host ${host}`, async t => {
+ const source=`https://${host}/images/preview.png?signature=keep%2Bthis%3D`
+ assert.equal(mediaHostAllowed(new URL(source)),true)
+ for(const invalid of [`https://${host}.attacker.test/image.png`,'https://other.r2.dev/image.png',`http://${host}/image.png`,`https://key@${host}/image.png`,`https://${host}:8443/image.png`])assert.equal(mediaHostAllowed(new URL(invalid)),false)
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  assert.equal(String(url),source)
+  assert.equal(init.headers.get('authorization'),null)
+  assert.equal(init.headers.get('cookie'),null)
+  assert.equal(init.headers.get('x-disylab-media-authorization'),null)
+  return new Response('preview',{headers:{'content-type':'image/png'}})
+ })
+ const response=await mediaRelay({request:new Request(`https://app.test/apiyi/media?url=${encodeURIComponent(source)}`,{headers:{authorization:'Bearer private-test',cookie:'private=test','x-disylab-media-authorization':'Bearer private-test'}})})
+ assert.equal(response.status,200);assert.equal(await response.text(),'preview')
+})
+}
 
 test('provider relay limits credentials to the configured vendor, route and method', async (t) => {
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -130,6 +163,21 @@ test('Cloudflare HFSY relay only exposes documented root endpoints', async () =>
   assert.equal(response.status, 400)
 })
 
+test('HFSY relay forwards the official image hosting JSON to the trusted upload endpoint', async (t) => {
+  const payload = JSON.stringify({ base64: 'iVBORw0KGgo=', mime_type: 'image/png', filename: 'test.png' })
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), 'https://www.hfsyapi.cn/v1/files/image-upload')
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-key')
+    assert.equal(await new Response(init.body).text(), payload)
+    return Response.json({ success: true, data: { url: 'https://cdn.example.test/test.png' } })
+  })
+  const response = await hfsyRelay({ request: new Request('https://app.test/hfsy/v1/files/image-upload', {
+    method: 'POST', headers: { 'x-disylab-hfsy-base': 'https://www.hfsyapi.cn/v1', authorization: 'Bearer test-key', 'content-type': 'application/json' }, body: payload,
+  }) })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).data.url, 'https://cdn.example.test/test.png')
+})
+
 test('media relay streams the documented xAI video host without forwarding provider credentials', async (t) => {
   const source = 'https://vidgen.x.ai/xai-vidgen-bucket/video.mp4'
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -147,4 +195,20 @@ test('media relay streams the documented xAI video host without forwarding provi
   assert.equal(response.headers.get('content-range'), 'bytes 0-3/4')
   assert.equal(await response.text(), 'full')
   assert.equal(upstream.mock.callCount(), 1)
+})
+
+test('reference hosting validates audio bytes, supports range playback, and preserves expiring image/video links', async t => {
+  const {onRequest}=await import('./hfsy/reference-assets.js'),objects=new Map()
+  const env={HFSY_REFERENCE_ASSETS:{async put(key,value,{metadata,expirationTtl}){assert.equal(expirationTtl,14400);objects.set(key,{value,metadata})},async getWithMetadata(key){return objects.get(key)||{value:null}}}}
+  t.mock.method(globalThis,'fetch',async()=>Response.json({data:[{id:'seed-audio-1.5'}]}))
+  const body=Buffer.alloc(64);body.write('RIFF');body.write('WAVE',8)
+  const url='https://fixture.pages.dev/hfsy/reference-assets',headers={authorization:'Bearer test-only-key','content-type':'audio/wav'}
+  const uploaded=await onRequest({request:new Request(url,{method:'POST',headers,body}),env});assert.equal(uploaded.status,201)
+  const source=(await uploaded.json()).url
+  const head=await onRequest({request:new Request(source,{method:'HEAD'}),env});assert.equal(head.headers.get('content-type'),'audio/wav');assert.equal(head.headers.get('content-length'),'64')
+  const part=await onRequest({request:new Request(source,{headers:{Range:'bytes=8-11'}}),env});assert.equal(part.status,206);assert.equal(await part.text(),'WAVE')
+  const invalid=await onRequest({request:new Request(url,{method:'POST',headers,body:'actually an error page'}),env});assert.equal(invalid.status,415);assert.equal(objects.size,1)
+  const tooLarge=await onRequest({request:new Request(url,{method:'POST',headers:{...headers,'content-length':String(25*1024*1024)},body}),env});assert.equal(tooLarge.status,413)
+  for(const stored of objects.values())stored.metadata.expiresAt=Date.now()-1
+  assert.equal((await onRequest({request:new Request(source),env})).status,404)
 })

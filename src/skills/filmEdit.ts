@@ -39,7 +39,7 @@ function loadClip(video: HTMLVideoElement, url: string, signal: AbortSignal) {
   })
 }
 
-export async function editFilmClips(clips: FilmClip[], ratio: string, height: number, editor: Awaited<ReturnType<typeof prepareFilmEditor>>, signal: AbortSignal, onProgress: (percent: number) => void) {
+export async function editFilmClips(clips: FilmClip[], ratio: string, height: number, editor: Awaited<ReturnType<typeof prepareFilmEditor>>, signal: AbortSignal, onProgress: (percent: number) => void, options: { muted?: boolean; overlay?: (context: CanvasRenderingContext2D, index: number, time: number) => void } = {}) {
   const { audio, mimeType } = editor
   const canvas = document.createElement('canvas')
   const size = filmVideoSize(ratio, height)
@@ -60,17 +60,20 @@ export async function editFilmClips(clips: FilmClip[], ratio: string, height: nu
   })
   const video = document.createElement('video')
   const source = audio.createMediaElementSource(video)
-  source.connect(audioDestination)
+  if (!options.muted) source.connect(audioDestination)
   let duration = 0
+  let clipIndex = 0
   const total = clips.reduce((sum, clip) => sum + clip.duration, 0)
   const draw = () => {
     const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight)
     const width = video.videoWidth * scale
     const height = video.videoHeight * scale
     context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
+    options.overlay?.(context, clipIndex, video.currentTime)
   }
   try {
-    for (const clip of clips) {
+    for (const [index, clip] of clips.entries()) {
+      clipIndex = index
       signal.throwIfAborted()
       const url = URL.createObjectURL(clip.blob)
       try {

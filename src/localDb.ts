@@ -9,6 +9,7 @@
  */
 import { withoutLegacyAgentSettings } from './agentProject'
 import type { FilmCheckpoint } from './skills/filmProduction'
+import type { RecreationTaskRecord } from './videoRecreation'
 import { buildStorageInventory } from './storageInventory'
 
 const DATABASE_NAME = 'disy-infinite-local'
@@ -634,6 +635,28 @@ export async function saveFilmCheckpoint(nodeId: string, checkpoint: FilmCheckpo
   await runTransaction<void>([WORKSPACE_DATA_STORE], 'readwrite', (transaction) => {
     transaction.objectStore(WORKSPACE_DATA_STORE).put({ id: `film-checkpoint:${nodeId}`, checkpoint })
   })
+}
+
+export async function saveRecreationTaskRecord(task: RecreationTaskRecord) {
+  await runTransaction<void>([WORKSPACE_DATA_STORE], 'readwrite', transaction => {
+    transaction.objectStore(WORKSPACE_DATA_STORE).put({ id: `recreation-task:${task.projectId}:${task.canvasId}:${task.nodeId}`, task })
+  })
+}
+
+export async function listRecreationTaskRecords(projectId: string): Promise<RecreationTaskRecord[]> {
+  const database = await openDatabase()
+  try {
+    const rows = await requestResult(database.transaction(WORKSPACE_DATA_STORE, 'readonly').objectStore(WORKSPACE_DATA_STORE).getAll()) as Array<{ id: string; task?: RecreationTaskRecord }>
+    return rows.flatMap(row => row.id.startsWith('recreation-task:') && row.task?.projectId === projectId ? [row.task] : [])
+  } finally { database.close() }
+}
+
+export async function loadRecreationTaskRecord(projectId: string, canvasId: string, nodeId: string): Promise<RecreationTaskRecord | undefined> {
+  const database = await openDatabase()
+  try {
+    const row = await requestResult(database.transaction(WORKSPACE_DATA_STORE, 'readonly').objectStore(WORKSPACE_DATA_STORE).get(`recreation-task:${projectId}:${canvasId}:${nodeId}`)) as { task?: RecreationTaskRecord } | undefined
+    return row?.task
+  } finally { database.close() }
 }
 
 export async function loadFilmCheckpoint(nodeId: string): Promise<FilmCheckpoint | undefined> {

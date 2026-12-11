@@ -34,6 +34,7 @@ export function assessFilmReply(skill: SkillManifest, response: AgentReply, loca
 }
 
 export function skillOpening(skill: SkillManifest) {
+  if (skill.source === 'official' && skill.slug === 'video-recreation') return '想把原片里的什么换成什么？可附上原视频和多张人物、场景、道具图片。点击“开始 / 继续复刻”，先看分镜预览，确认后生成一条完整视频。'
   if (skill.source === 'official' && Object.hasOwn(filmOpeners, skill.slug)) return filmOpeners[skill.slug]
   if (skill.kind === 'text') return '把想法或原文发给我，一句话也可以。'
   if (skill.capability.requiresReference) return '发一张参考图，说说你想怎么改。'

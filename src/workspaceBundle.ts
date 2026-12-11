@@ -211,8 +211,8 @@ export async function blobToDataUrl(blob: Blob) {
   })
 }
 
-const MEDIA_KEYS = new Set(['url', 'imageUrl', 'styleReferenceUrl', 'referenceImageUrl', 'videoUrl'])
-const MEDIA_ID_KEYS = ['mediaId', 'imageMediaId', 'referenceImageMediaId', 'videoMediaId', 'videoReferenceMediaId',
+const MEDIA_KEYS = new Set(['url', 'imageUrl', 'styleReferenceUrl', 'referenceImageUrl', 'videoUrl', 'audioUrl'])
+const MEDIA_ID_KEYS = ['mediaId', 'imageMediaId', 'audioMediaId', 'referenceImageMediaId', 'videoMediaId', 'videoReferenceMediaId',
   'videoReferenceImageMediaId', 'videoFirstFrameMediaId', 'videoLastFrameMediaId', 'originalMediaId'] as const
 const MEDIA_ID_BY_URL: Record<string, string | undefined> = {
   url: 'mediaId',

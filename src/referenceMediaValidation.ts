@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
  */
 export type ReferenceMedia = {
-  kind: 'image' | 'video'
+  kind: 'image' | 'video' | 'audio'
   url?: string
   mediaId?: string
   publicUrl?: string
@@ -60,7 +60,7 @@ export function referenceMediaIssue(metadata: MediaMetadata, limits: MediaLimits
 export async function readReferenceMediaMetadata(kind: ReferenceMedia['kind'], url: string, blob: Blob | undefined, signal: AbortSignal) {
   signal.throwIfAborted()
   const image = kind === 'image' ? new Image() : undefined
-  const video = kind === 'video' ? document.createElement('video') : undefined
+  const video = kind !== 'image' ? document.createElement(kind === 'audio' ? 'audio' : 'video') : undefined
   const element = image ?? video!
   const objectUrl = blob && URL.createObjectURL(blob)
   let cleanup = () => {}
@@ -70,11 +70,11 @@ export async function readReferenceMediaMetadata(kind: ReferenceMedia['kind'], u
       const cancel = () => reject(signal.reason)
       const timeout = window.setTimeout(fail, objectUrl ? 10_000 : 3_500)
       const done = () => {
-        const width = image?.naturalWidth ?? video?.videoWidth ?? 0
-        const height = image?.naturalHeight ?? video?.videoHeight ?? 0
-        if (!width || !height) return fail()
+        const width = image?.naturalWidth ?? (video instanceof HTMLVideoElement ? video.videoWidth : 0)
+        const height = image?.naturalHeight ?? (video instanceof HTMLVideoElement ? video.videoHeight : 0)
+        if (kind !== 'audio' && (!width || !height)) return fail()
         resolve({
-          width, height,
+          width: width || undefined, height: height || undefined,
           duration: video && Number.isFinite(video.duration) ? video.duration : undefined,
         })
       }

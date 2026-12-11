@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useAnchoredPopover } from '../useAnchoredPopover'
 import { Check, ChevronDown, MessageCircle } from 'lucide-react'
 
 type ModelBrand = 'openai' | 'gemini' | 'claude' | 'doubao' | 'jimeng' | 'kimi' | 'grok' | 'deepseek' | 'qwen' | 'glm' | 'minimax' | 'google' | 'generic'
@@ -55,9 +56,10 @@ function ModelBrandMark({ brand }: { brand: ModelBrand }) {
   const meta = brandMeta[brand]
   return (
     <span
+      className="agent-model-brand"
       aria-hidden="true"
       title={meta.label}
-      style={{ ...brandMarkStyle, color: meta.color, background: meta.background }}
+      style={{ ...brandMarkStyle, '--model-brand-color': meta.color, color: meta.color, background: meta.background } as CSSProperties}
     >
       {meta.glyph}
     </span>
@@ -76,7 +78,7 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
   variant?: 'default' | 'conversation' | 'floating'
   disabled?: boolean
   minMenuWidth?: number
-  appearance?: 'default' | 'composer'
+  appearance?: 'default' | 'composer' | 'media'
   menuAlign?: 'start' | 'end'
 }) {
   const [open, setOpen] = useState(false)
@@ -87,48 +89,16 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
   const availableOptions = [...options, ...groups.flatMap((group) => group.options)]
   const selected = availableOptions.find((option) => option.value === value)
 
-  useLayoutEffect(() => {
-    if (!open || disabled || variant !== 'floating') return
-    const menu = menuRef.current
-    const trigger = triggerRef.current
-    if (!menu || !trigger) return
-    const rect = trigger.getBoundingClientRect()
-    const panel = appearance === 'composer' ? trigger.closest('.agent-panel')?.getBoundingClientRect() : undefined
-    const leftEdge = Math.max(12, (panel?.left ?? 0) + 12)
-    const rightEdge = Math.min(window.innerWidth - 12, (panel?.right ?? window.innerWidth) - 12)
-    const topEdge = Math.max(12, (panel?.top ?? 0) + 12)
-    const bottomEdge = Math.min(window.innerHeight - 12, (panel?.bottom ?? window.innerHeight) - 12)
-    const below = bottomEdge - rect.bottom - 8
-    const above = rect.top - topEdge - 8
-    const upward = below < 210 && above > below
-    menu.dataset.direction = upward ? 'up' : 'down'
-    const width = Math.max(0, Math.min(Math.max(rect.width, minMenuWidth), rightEdge - leftEdge))
-    const preferredLeft = menuAlign === 'end' ? rect.right - width : rect.left
-    menu.style.left = `${Math.max(leftEdge, Math.min(preferredLeft, rightEdge - width))}px`
-    menu.style.width = `${width}px`
-    menu.style.top = upward ? 'auto' : `${rect.bottom + 8}px`
-    menu.style.bottom = upward ? `${window.innerHeight - rect.top + 8}px` : 'auto'
-    menu.style.maxHeight = `${Math.max(0, Math.min(appearance === 'composer' ? 328 : 260, upward ? above : below))}px`
-    menu.showPopover()
-    const close = () => setOpen(false)
-    const pane = trigger.closest('.agent-project-pane, .agent-panel-messages, .agent-reference-purposes')
-    pane?.addEventListener('scroll', close)
-    window.addEventListener('resize', close)
-    return () => {
-      pane?.removeEventListener('scroll', close)
-      window.removeEventListener('resize', close)
-      if (menu.matches(':popover-open')) menu.hidePopover()
-    }
-  }, [open, disabled, variant, minMenuWidth, appearance, menuAlign])
+  useAnchoredPopover(open&&!disabled&&variant==='floating',menuRef,()=>setOpen(false),triggerRef)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || variant==='floating') return
     const close = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
-  }, [open])
+  }, [open,variant])
 
   useEffect(() => {
     if (!open) return
@@ -163,14 +133,14 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
         {option.brand && <ModelBrandMark brand={option.brand} />}
         {!option.brand && option.icon && <span className="agent-select-option-icon" aria-hidden="true">{option.icon}</span>}
         {variant === 'conversation' && <MessageCircle size={15} aria-hidden="true" />}
-        <span className="agent-select-option-text"><strong>{option.label}</strong>{option.detail && <small>{option.detail}</small>}</span>
+        <span className="agent-select-option-text"><strong>{option.label}</strong>{option.detail && <small title={option.detail}>{option.detail}</small>}</span>
       </span>
       {option.value === value && <Check size={14} aria-hidden="true" />}
     </button>
   )
 
   return (
-    <div ref={rootRef} className={`agent-custom-select ${className} ${open ? 'is-open' : ''}`}>
+    <div ref={rootRef} className={`agent-custom-select ${className} ${appearance==='media'?'is-media-select':''} ${open ? 'is-open' : ''}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -197,8 +167,12 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
         <div
           ref={menuRef}
           id={menuId}
-          className={`agent-select-menu is-${variant} ${appearance === 'composer' ? 'is-composer-menu' : ''}`}
+          className={`${variant==='floating'?'anchored-popover ':''}agent-select-menu is-${variant} ${appearance === 'composer' ? 'is-composer-menu' : appearance==='media'?'is-media-menu':''}`}
           data-expanded={open && !disabled}
+          data-anchor-width={variant==='floating'?'true':undefined}
+          data-width={minMenuWidth||undefined}
+          data-max-height={appearance==='composer'?328:260}
+          data-align={menuAlign}
           popover={variant === 'floating' ? 'manual' : undefined}
           role="listbox"
           inert={!open || disabled}
