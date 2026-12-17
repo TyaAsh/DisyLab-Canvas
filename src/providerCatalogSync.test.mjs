@@ -52,6 +52,25 @@ test('HFSY marketplace metadata retains billing units and numeric model constrai
 test('new catalogs remove retired models rather than retaining stale entries', () => {
   assert.deepEqual(sync.mergeProviderCatalog([model('gpt-4o',true)],[model('gpt-6.2-sol')],()=>false).map(item=>item.id), ['gpt-6.2-sol'])
   assert.throws(()=>sync.mergeProviderCatalog([model('gpt-4o',true)],[],()=>false), /空目录/)
+  assert.deepEqual(sync.mergeProviderCatalog([model('sd-2.5-flash-720',true)],[],()=>false,{allowEmpty:true}),[])
+})
+
+test('old HFSY caches immediately lose price-page omissions without restricting later live additions or other providers',()=>{
+ const connection={baseUrl:'https://www.hfsyapi.cn/v1',modelsFetchedAt:'2026-12-08T00:00:00Z',models:[model('sd-2.5-flash-720',true),model('gpt-image-2.6-flare',true),model('sd-2.5-480-fixed',true)]}
+ assert.deepEqual(sync.pruneHfsyCachedModels(connection).map(m=>m.id),['sd-2.5-480-fixed'])
+ const current={...connection,modelsFetchedAt:'2026-12-18T00:00:00Z'}
+ assert.equal(sync.pruneHfsyCachedModels(current),current.models)
+ assert.equal(sync.pruneHfsyCachedModels({...connection,baseUrl:'https://api.openai.com/v1'}),connection.models)
+})
+
+test('HFSY final stays available for manual selection without becoming an automatic video default', () => {
+  const rows=sync.recommendCatalogModels(['sd-2.5-480-draft','sd-2.5-1080-final'].map(id=>({id,name:id,capability:'video',enabled:false})))
+  assert.equal(rows.find(x=>x.id==='sd-2.5-480-draft').enabled,true)
+  assert.equal(rows.find(x=>x.id==='sd-2.5-1080-final').enabled,false)
+  assert.equal(sync.recommendCatalogModels([{...rows[1],manuallyEnabled:true}])[0].enabled,true)
+  assert.equal(catalog.hfsyCatalogMetadata('sd-2.5-480-fixed').price.unit,'request')
+  assert.equal(catalog.hfsyCatalogMetadata('sd-2.5-480-draft').price.unit,'second')
+  assert.equal(catalog.hfsyCatalogMetadata('sd-2.5-flash-720'),undefined)
 })
 
 test('HFSY global pricing does not lose audio models or untagged NV variants', () => {
@@ -96,7 +115,7 @@ test('an audio model keeps its user-selected API protocol after a catalog refres
 
 test('fixed HappyWan prices charge per output, never multiply by video duration',()=>{
  for(const [id,amount]of [['happywan-480-fixed-nv',3.9],['happywan-720-fixed-nv',8.9],['happywan-1080-fixed-nv',16.6]]){
-  const metadata=catalog.hfsyFixedWanMetadata(id)
+  const metadata=catalog.hfsyCatalogMetadata(id)
   assert.equal(metadata.price.unit,'request');assert.equal(metadata.price.amount,amount)
   assert.equal(catalog.listedVideoCost(metadata,4).label,catalog.listedVideoCost(metadata,45).label)
   assert.equal(catalog.listedVideoCost(metadata,45,2).label,'约 ¥'+(amount*2).toFixed(2))

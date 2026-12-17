@@ -5,7 +5,7 @@ export type AudioReferenceRules={minSeconds?:number;maxSeconds?:number;totalSeco
 const common=['audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/aac','audio/ogg','audio/webm']
 export function videoAudioRules(base:string,modelId:string):AudioReferenceRules|undefined {
   const model=modelId.toLowerCase(),hfsy=resolveProviderLabel(base)==='HFSY'
-  if(hfsy&&/^happywan-(?:480|720|1080)-fixed-nv$/.test(model))return {minSeconds:3,maxSeconds:45,totalSeconds:45,maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],count:10}
+  if(hfsy&&/^happywan-(?:480|720|1080)(?:-(?:fixed-)?nv)?$/.test(model))return {minSeconds:3,maxSeconds:45,totalSeconds:45,maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],count:10}
   if(hfsy&&/^doubao-seedance-2\./.test(model))return {minSeconds:2,maxSeconds:15,totalSeconds:15,maxMB:15,types:common,count:/2\.5/.test(model)?10:3}
   if(hfsy&&model==='sd-2.5-v2')return {minSeconds:2,maxSeconds:30,totalSeconds:30,maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],count:10}
   if(hfsy&&model==='wan-3.0')return {minSeconds:2,maxSeconds:30,maxMB:15,types:['audio/mpeg','audio/wav','audio/x-wav'],count:5}

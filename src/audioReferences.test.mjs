@@ -17,7 +17,7 @@ test('audio validation distinguishes model variants and displays documented quan
  assert.deepEqual([videoAudioRules(base,'happywan-720').count,videoAudioRules(base,'wan-3.0-720').count,videoAudioRules(base,'doubao-seedance-2.5').count],[10,5,10])
  assert.equal(videoAudioRules(base,'sd-2.5-v2').maxSeconds,30)
  assert.equal(videoAudioRules(base,'sd-2.5-720-v2').maxSeconds,10)
- assert.match(audioReferenceRuleText(videoAudioRules(base,'happywan-1080')),/3–10 秒.*15 秒.*15 MB/)
+ assert.match(audioReferenceRuleText(videoAudioRules(base,'happywan-1080')),/3–45 秒.*45 秒.*15 MB/)
  assert.equal(videoAudioRules(base,'unsupported-video'),undefined)
 })
 test('actual audio signatures reject renamed files before metadata or upload',async()=>{
@@ -31,8 +31,8 @@ test('audio preflight reports excess quantity, per-file duration and combined du
  const rules=videoAudioRules(base,'happywan-720'),signal=new AbortController().signal
  await validateAudioReferences(['https://fixture/one.wav'],rules,signal)
  await assert.rejects(validateAudioReferences(Array(11).fill('https://fixture/one.wav'),rules,signal),/11 段.*10 段/)
- await assert.rejects(validateAudioReferences(['https://fixture/short.wav'],rules,signal),/音频 1.*3.*10.*当前 2/)
- await assert.rejects(validateAudioReferences(['https://fixture/one.wav','https://fixture/two.wav'],rules,signal),/16.00 秒.*15 秒/)
+ await assert.rejects(validateAudioReferences(['https://fixture/short.wav'],rules,signal),/音频 1.*3.*45.*当前 2/)
+ await assert.rejects(validateAudioReferences(Array.from({length:6},(_,i)=>`https://fixture/${i}.wav`),rules,signal),/48.00 秒.*45 秒/)
 })
 
 test('dragged audio is recognized with missing or generic OS MIME without classifying video',()=>{

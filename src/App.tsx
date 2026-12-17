@@ -34,8 +34,8 @@ import { directorPrompt, serializeDirectorSettings, inheritDirectorSettings, dir
 import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertStoryboardShotAfter, isStoryboardMedia, storyboardShotFromMedia, storyboardVideoNodeId, type Storyboard, type StoryboardShot } from './storyboardModel'
 import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
 import { videoTaskConsoleUrl } from './videoTaskWait'
-import { hfsyFixedWanMetadata, listedVideoCost } from './modelCatalog'
-import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, isRetiredProvider } from './providerCatalogSync'
+import { hfsyCatalogMetadata, listedVideoCost } from './modelCatalog'
+import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, pruneHfsyCachedModels, isRetiredProvider } from './providerCatalogSync'
 import { TextModelRecoveryDialog, type TextModelRecovery } from './TextModelRecoveryDialog'
 import { GenerationFailureDialog } from './GenerationFailureDialog'
 import { rankTextModels, mainstreamTextModelIds, textModelFamily, runTextModelRecovery } from './textModelPolicy'
@@ -450,6 +450,7 @@ export type CanvasNode = Node<{
   mediaSourceUrl?: string
   videoGeneratedAt?: string
   videoTaskId?: string
+  videoDraftSourceTaskId?: string
   videoTaskSubmittedAt?: string
   videoResultBinding?: VideoResultBinding
   videoVariants?: VideoVariant[]
@@ -3362,7 +3363,10 @@ function App() {
 
   useEffect(() => {
     const current = useDisyStore.getState().apiSettings
-    const connections = current.connections.filter(connection => !isRetiredProvider(connection)).map(connection => connection.textDefaultsVersion === 3 ? connection : { ...connection, models: recommendCatalogModels(connection.models), textDefaultsVersion: 3 })
+    const connections = current.connections.filter(connection => !isRetiredProvider(connection)).map(connection => {
+      const models = pruneHfsyCachedModels(connection)
+      return connection.textDefaultsVersion === 3 && models === connection.models ? connection : { ...connection, models: recommendCatalogModels(models), textDefaultsVersion: 3 }
+    })
     if (connections.length !== current.connections.length || connections.some((connection, index) => connection !== current.connections[index])) saveApiSettings({ ...current, connections, ...pickValidSelections(connections, current) })
   }, [apiSettings.connections, saveApiSettings])
   useEffect(() => {
@@ -3384,7 +3388,7 @@ function App() {
             const current = useDisyStore.getState().apiSettings
             const latest = current.connections.find(item => item.id === connection.id)
             if (!latest || latest.apiKey !== connection.apiKey || latest.baseUrl !== connection.baseUrl) continue
-            const models = mergeProviderCatalog(latest.models, incoming, isModelAutoEnabled)
+            const models = mergeProviderCatalog(latest.models, incoming, isModelAutoEnabled, { allowEmpty: resolveProviderLabel(latest.baseUrl) === 'HFSY' })
             const updated = current.connections.map(item => item.id === connection.id ? { ...item, models, modelsFetchedAt: new Date().toISOString(), textDefaultsVersion: 3 } : item)
             saveApiSettings({ ...current, connections: updated, ...pickValidSelections(updated, current) })
             schedule[connection.id] = nextCatalogCheck()
@@ -6844,7 +6848,7 @@ function App() {
       && draftModelsCredentialKey === apiCredentialKey(editingConnection.baseUrl, '', editingConnection.authMode)
       && draftModelsCredentialKey === apiCredentialKey(apiDraft.baseUrl, '', apiDraft.authMode))
     const modelsMatchCredentials = draftModelsCredentialKey === currentCredentialKey || restoringSessionKey
-    const modelsForCredentials = modelsMatchCredentials
+    let modelsForCredentials = modelsMatchCredentials
       ? draftModels
       : draftModels.filter((model) => manualModelIds.includes(model.id))
     try {
@@ -6863,6 +6867,19 @@ function App() {
       }
 
       if (isRetiredProvider({ baseUrl: apiDraft.baseUrl })) { setApiConnectionError('此厂商已下架，请选择其他厂商'); return }
+      const hfsyPricingVerified = resolveProviderLabel(apiDraft.baseUrl) === 'HFSY'
+      if (hfsyPricingVerified) {
+        try {
+          const incoming = await fetchRemoteModels({ baseUrl: apiDraft.baseUrl.trim(), apiKey: apiDraft.apiKey.trim(), authMode: apiDraft.authMode })
+          modelsForCredentials = mergeProviderCatalog(modelsForCredentials, incoming, isModelAutoEnabled, { allowEmpty: true })
+          setDraftModels(modelsForCredentials)
+          setDraftModelsCredentialKey(currentCredentialKey)
+          setManualModelIds([])
+        } catch (error) {
+          setApiConnectionError(error instanceof Error ? error.message : 'HFSY 价格目录核对失败，请稍后再保存')
+          return
+        }
+      }
       const currentSettings = useDisyStore.getState().apiSettings
       const connectionId = editingConnection?.id ?? `connection-${crypto.randomUUID()}`
       const nextConnection: ApiConnection = {
@@ -6874,7 +6891,7 @@ function App() {
         balanceToken: apiDraft.balanceToken.trim(),
         models: modelsForCredentials,
         textDefaultsVersion: 3,
-        modelsFetchedAt: modelsMatchCredentials && modelsForCredentials.length ? new Date().toISOString() : undefined,
+        modelsFetchedAt: hfsyPricingVerified || modelsMatchCredentials && modelsForCredentials.length ? new Date().toISOString() : undefined,
         enabled: editingConnection?.enabled !== false,
         disconnected: false,
       }
@@ -10966,6 +10983,13 @@ function App() {
         })),
       ],
     }
+    if (resolveProviderLabel(selected.connection.baseUrl) === 'HFSY' && selected.model.id.toLowerCase() === 'sd-2.5-1080-final') return {
+      rawPrompt: '480p 样片转 1080p 正片', prompt: '沿用样片的提示词、比例、素材和时长', mode: 'text' as const, modeApi: 'text2video' as const,
+      followsFirstFrame: false, requiresPublicImages: false, requiresPublicVideos: false, videoImageSource, publicImageEntrySource, publicVideoEntrySource,
+      selectedImageEntries: [], imageReferences: [], referenceAudios: [], textReferences: [], selectedVideoEntries: [],
+      preflight: { ...preflight, entries: [], imageFit: undefined, issue: /^[\w-]{1,160}$/.test(node.data.videoDraftSourceTaskId?.trim() ?? '') ? undefined : '请选择已完成的 480p 样片，或填写样片查询编号' },
+      parameters: { ...parameters, resolution: '1080p' as const }, modeLimits: {}, parameterIssue: undefined, imageFit: undefined,
+    }
     return {
       rawPrompt, prompt, mode, modeApi, followsFirstFrame, requiresPublicImages, requiresPublicVideos, videoImageSource, publicImageEntrySource,
       publicVideoEntrySource, selectedImageEntries, imageReferences, referenceAudios, textReferences: selectedIncomingTextNodes,
@@ -11120,6 +11144,7 @@ function App() {
         await patchVideo(() => ({ videoTaskSubmittedAt: attemptSubmittedAt }), true)
         const result = await generateRemoteVideo({ baseUrl: selected.connection.baseUrl, apiKey: selected.connection.apiKey, authMode: selected.connection.authMode, model: selected.model.id }, {
           prompt,
+          hfsyDraftSourceTaskId: node.data.videoDraftSourceTaskId,
           seconds,
           size,
           resolution,
@@ -11165,10 +11190,11 @@ function App() {
           await triggerBlobDownload(result.blob, fileName).catch(() => undefined)
           throw new GenerationRequestError('platform', '视频已生成但本地归档失败', error instanceof Error ? error.message : '本地存储不可用', { requestId: result.taskId, resultUrls: result.sourceUrl ? [result.sourceUrl] : undefined })
         }
+        const completedSeconds = result.duration ?? seconds
         const receipt = creationRequest({ kind: 'video', prompt: rawPrompt, resolvedPrompt: prompt,
           model: { connectionId: selected.connection.id, connectionName: selected.connection.name, id: selected.model.id, name: selected.model.name },
           origin: { ...origin, nodeId, versionId: node.data.activeVideoVariantId },
-          parameters: { aspectRatio: ratio, resolution, seconds, mode, generateAudio: node.data.videoGenerateAudio !== false, directorSettings: serializeDirectorSettings(inheritDirectorSettings(node.data)) },
+          parameters: { aspectRatio: ratio, resolution, seconds: completedSeconds, mode, hfsyDraftSourceTaskId: node.data.videoDraftSourceTaskId, generateAudio: node.data.videoGenerateAudio !== false, directorSettings: serializeDirectorSettings(inheritDirectorSettings(node.data)) },
           references: [...(mode === 'text' ? [] : selectedImageEntries).map((entry, index) => ({ kind: 'image' as const, name: `参考图 ${index + 1}`, url: entry.url, mediaId: entry.mediaId, purpose: mode === 'frames' ? (index === 0 ? 'first-frame' : 'last-frame') : mode === 'image' ? 'first-frame' : 'reference' })),
             ...selectedVideoEntries.map((entry, index) => ({ kind: 'video' as const, name: `参考视频 ${index + 1}`, url: entry.url, mediaId: entry.mediaId })),
             ...textReferences.map(item => ({ kind: 'text' as const, name: getConnectedReferenceLabel(item), text: item.data.body, nodeId: item.id, url: item.data.documentSource?.url })),
@@ -11177,6 +11203,7 @@ function App() {
         const variant: VideoVariant = { id: `video-variant-${attemptId}`, mediaId, fileName, createdAt, taskId: result.taskId, sourceUrl: result.sourceUrl, binding: videoResultBinding, request: receipt }
         await patchVideo((data) => ({
           ...appendVideoVariant(data, variant),
+          ...(result.duration ? { videoDuration: result.duration } : {}),
           creationRequest: data.videoMediaId || data.videoUrl ? data.creationRequest : receipt,
           pendingVideoResults: data.pendingVideoResults?.filter(({ id }) => id !== attemptId),
         })).catch((error: unknown) => {
@@ -15842,6 +15869,8 @@ function App() {
     ?? enabledVideoModels[0]
   const agentVideoCapabilities = getVideoModelCapabilities(`${selectedAgentVideoModel?.model.id ?? ''} ${selectedAgentVideoModel?.model.name ?? ''}`, selectedAgentVideoModel?.connection.baseUrl)
   const activeVideoModel = videoEditorModel
+  const activeHfsyFinal = Boolean(activeVideoModel && resolveProviderLabel(activeVideoModel.connection.baseUrl) === 'HFSY' && activeVideoModel.model.id.toLowerCase() === 'sd-2.5-1080-final')
+  const hfsyDraftChoices = activeHfsyFinal ? Array.from(new Map(generationHistory.filter(record => record.kind === 'video' && record.videoTaskId && record.videoResultBinding?.connectionId === activeVideoModel?.connection.id && record.videoResultBinding?.modelId.toLowerCase() === 'sd-2.5-480-draft').map(record => [record.videoTaskId!, record])).values()) : []
   const activeVideoCapabilities = useMemo(
     () => getVideoModelCapabilities(`${activeVideoModel?.model.id ?? activeVideoNode?.data.videoModelId ?? ''} ${activeVideoModel?.model.name ?? activeVideoNode?.data.videoModelName ?? ''}`, activeVideoModel?.connection.baseUrl),
     [activeVideoModel?.model.id, activeVideoModel?.model.name, activeVideoModel?.connection.baseUrl, activeVideoNode?.data.videoModelId, activeVideoNode?.data.videoModelName],
@@ -15851,7 +15880,7 @@ function App() {
   const activeHfsyVideo = Boolean(activeVideoModel && resolveProviderLabel(activeVideoModel.connection.baseUrl) === 'HFSY')
   const activeHfsyLimits = activeHfsyVideo ? hfsyVideoLimits(activeVideoModel?.model.id ?? '') : undefined
   const activeHfsySeedance = activeHfsyVideo && isHfsyNativeSeedance(activeVideoModel?.model.id ?? '')
-  const activeVideoMode = activeVideoNode?.data.videoGenerationMethod ?? 'text'
+  const activeVideoMode = activeHfsyFinal ? 'text' : activeVideoNode?.data.videoGenerationMethod ?? 'text'
   const activeVideoMaxDuration = videoEditorPrepared?.modeLimits.maxSeconds
     ?? (activeGrsaiVideo && activeVideoModel?.model.id === 'minimax-h3' && activeVideoNode?.data.videoResolution === '1080p'
       ? 10 : activeVideoCapabilities.maxDuration ?? hfsyVideoLimits(activeVideoNode?.data.videoModelId || '')?.maxSeconds ?? 15)
@@ -15904,6 +15933,8 @@ function App() {
     ['reference', '图片参考', ImagePlus],
     ['edit', '视频编辑', Film],
   ] as const).filter(([mode]) => {
+    if (activeHfsyFinal) return false
+    if (activeVideoModel && videoModeLimits(activeVideoModel.connection.baseUrl, activeVideoModel.model.id, ({text:'text2video',image:'image2video',frames:'first_last_frame',reference:'image_reference',omni:'all_reference',edit:'video_edit'} as const)[mode]).unsupported) return false
     if (mode === 'edit') return Boolean(activeVideoModel && videoEditingCapabilities(activeVideoModel.connection.baseUrl, activeVideoModel.model.id).supported)
     if (videoModeRules?.textOnly || videoModeRules?.wanSuffix === 't2v') return mode === 'text'
     if (videoModeRules?.framesOnly) return mode === 'image' || mode === 'frames'
@@ -15970,7 +16001,7 @@ function App() {
     ? estimateApiYiVideoCost(activeVideoModel.model.id, activeVideoNode?.data.videoResolution ?? '720p', activeVideoNode?.data.videoDuration ?? 4, activeVideoGenerateCount, Boolean(activeVideoHasInputVideo))
     : null
   const activeVideoCost = activeVideoDocumentEstimate
-    ?? listedVideoCost(activeVideoModel?.model.metadata??(activeVideoModel&&resolveProviderLabel(activeVideoModel.connection.baseUrl)==='HFSY'?hfsyFixedWanMetadata(activeVideoModel.model.id):undefined),activeVideoNode?.data.videoDuration??4,activeVideoGenerateCount)
+    ?? listedVideoCost(activeVideoModel?.model.metadata??(activeVideoModel&&resolveProviderLabel(activeVideoModel.connection.baseUrl)==='HFSY'?hfsyCatalogMetadata(activeVideoModel.model.id):undefined),activeVideoNode?.data.videoDuration??4,activeVideoGenerateCount)
     ?? (activeVideoPrice
       ? activeVideoPrice.billing === 'fixed'
         ? {
@@ -15984,7 +16015,7 @@ function App() {
       : activeVideoModel
         ? { label: '按厂商计费', title: '该模型暂未提供公开价格，实际费用以厂商调用日志为准' }
         : null)
-  const displayedVideoCost = activeVideoCost
+  const displayedVideoCost = activeHfsyFinal ? { label: '按样片实际时长计费', title: '以提交前查询到的样片时长和账号分组计费，每次正片独立收费' } : activeVideoCost
     ? {
         ...activeVideoCost,
         label: convertUsdLabelToCny(activeVideoCost.label, usdToCnyRate?.rate),
@@ -16927,7 +16958,12 @@ function App() {
                   onRatioChange={value => updateNodeData(activeVideoNode.id, { videoReferenceFitRatio: value === 'auto' ? undefined : value as VideoAspectRatio })}
                 />}
                 <div className="image-prompt-field video-prompt-field">
-                  <AtomicPromptEditor
+                  {activeHfsyFinal ? <div className="hfsy-draft-source">
+                    <label htmlFor="hfsy-draft-source">选择 480p 样片</label>
+                    <input id="hfsy-draft-source" list="hfsy-draft-choices" value={activeVideoNode.data.videoDraftSourceTaskId ?? ''} placeholder="选择已完成样片，或粘贴样片查询编号" onChange={event => updateNodeData(activeVideoNode.id, { videoDraftSourceTaskId: event.target.value })} />
+                    <datalist id="hfsy-draft-choices">{hfsyDraftChoices.map(record => <option key={record.videoTaskId} value={record.videoTaskId}>{record.prompt.slice(0, 60)}</option>)}</datalist>
+                    <p>生成 1080p 正片，提示词、比例、素材和时长均跟随样片。提交前会查询原样片状态与有效期，每次生成正片单独计费。</p>
+                  </div> : <AtomicPromptEditor
                     key={activeVideoNode.id}
                     ref={videoPromptEditorRef}
                     value={activeVideoNode.data.body}
@@ -16980,7 +17016,7 @@ function App() {
                         else setActiveVideoNodeId(null); setActiveAudioNodeId(null)
                       }
                     }}
-                  />
+                  />}
                   <AnimatePresence>
                     {videoMentionOpen && <motion.div className="image-mention-menu" initial={{ opacity: 0, y: 5, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4, scale: .98 }}>
                       <div className="image-mention-heading"><span>@ 引用参考素材</span><small>{filteredVideoMentionReferences.filter((reference) => !reference.disabledReason && reference.available !== false && (reference.kind !== 'text' || Boolean(reference.text?.trim()))).length} 个可用</small></div>
@@ -17003,7 +17039,7 @@ function App() {
                     {renderPromptOptimizeControl(activeVideoNode.id)}
                     <div className="video-parameter-control">
                       <AnimatePresence>
-                        {videoParameterMenuOpen && <motion.div ref={parameterMenuRef} popover="auto" role="dialog" aria-label="节点视频参数" className="video-parameter-menu anchored-popover" initial={{ opacity: 0, y: 8, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, scale: .97 }}>
+                        {videoParameterMenuOpen && !activeHfsyFinal && <motion.div ref={parameterMenuRef} popover="auto" role="dialog" aria-label="节点视频参数" className="video-parameter-menu anchored-popover" initial={{ opacity: 0, y: 8, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6, scale: .97 }}>
                           <header><strong>视频参数</strong><button type="button" aria-label="关闭视频参数" onClick={() => setVideoParameterMenuOpen(false)}><X size={13} /></button></header>
                           {activeVideoModel && <ModelReferenceSpecs baseUrl={activeVideoModel.connection.baseUrl} model={activeVideoModel.model.id}/>}
                           {activeVideoModel && <ModelSpecsCard
@@ -17100,7 +17136,7 @@ function App() {
                           {!activeVideoEditFollowsSource && !activeGrsaiVideo && (!activeHfsyVideo || activeHfsySeedance) && <section><label>生成音频</label><div className="video-audio-options"><button type="button" className={activeVideoNode.data.videoGenerateAudio !== false ? 'is-selected' : ''} onClick={() => updateNodeData(activeVideoNode.id, { videoGenerateAudio: true })}>开启</button><button type="button" className={activeVideoNode.data.videoGenerateAudio === false ? 'is-selected' : ''} onClick={() => updateNodeData(activeVideoNode.id, { videoGenerateAudio: false })}>关闭</button></div></section>}
                         </motion.div>}
                       </AnimatePresence>
-                      <button type="button" className={`image-option-chip video-parameter-summary ${videoParameterMenuOpen ? 'is-open' : ''}`} onClick={() => setVideoParameterMenuOpen((open) => !open)} title="设置视频参数">{(activeVideoNode.data.videoGenerationMethod === 'omni' || activeVideoNode.data.videoGenerationMethod === 'edit') ? <Sparkles size={13} /> : activeVideoNode.data.videoGenerationMethod === 'image' ? <FileImage size={13} /> : activeVideoNode.data.videoGenerationMethod === 'frames' ? <Frame size={13} /> : activeVideoNode.data.videoGenerationMethod === 'reference' ? <ImagePlus size={13} /> : <Type size={13} />}<span>{({ text: '文生视频', omni: '全能参考', image: '图生视频', frames: '首尾帧', reference: '图片参考', edit: '视频编辑' } as Record<string, string>)[activeVideoNode.data.videoGenerationMethod || 'text']}</span><i /><Ratio size={12} /><span>{activeVideoEditFollowsSource ? '跟随原视频 · 最高 720p' : <>{followsVideoFirstFrame ? '跟随首帧' : activeVideoNode.data.videoAspectRatio || '16:9'} · {activeVideoNode.data.videoDuration || 4}秒 · {activeVideoNode.data.videoResolution || '720p'}</>}</span></button>
+                      <button type="button" className={`image-option-chip video-parameter-summary ${videoParameterMenuOpen ? 'is-open' : ''}`} onClick={() => setVideoParameterMenuOpen((open) => !open)} title="设置视频参数" style={activeHfsyFinal ? { display: "none" } : undefined}>{(activeVideoNode.data.videoGenerationMethod === 'omni' || activeVideoNode.data.videoGenerationMethod === 'edit') ? <Sparkles size={13} /> : activeVideoNode.data.videoGenerationMethod === 'image' ? <FileImage size={13} /> : activeVideoNode.data.videoGenerationMethod === 'frames' ? <Frame size={13} /> : activeVideoNode.data.videoGenerationMethod === 'reference' ? <ImagePlus size={13} /> : <Type size={13} />}<span>{({ text: '文生视频', omni: '全能参考', image: '图生视频', frames: '首尾帧', reference: '图片参考', edit: '视频编辑' } as Record<string, string>)[activeVideoNode.data.videoGenerationMethod || 'text']}</span><i /><Ratio size={12} /><span>{activeVideoEditFollowsSource ? '跟随原视频 · 最高 720p' : <>{followsVideoFirstFrame ? '跟随首帧' : activeVideoNode.data.videoAspectRatio || '16:9'} · {activeVideoNode.data.videoDuration || 4}秒 · {activeVideoNode.data.videoResolution || '720p'}</>}</span></button>
                     </div>
                     <div className="image-skill-control video-skill-control">
                       <button type="button" className={`image-skill-trigger ${videoSkillMenuOpen ? 'is-open' : ''}`} aria-label="打开视频 Skill" aria-expanded={videoSkillMenuOpen} title="视频 Skill" onClick={() => setVideoSkillMenuOpen((open) => !open)}><Sparkles size={14} aria-hidden="true" /></button>
