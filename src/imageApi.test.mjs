@@ -37,6 +37,97 @@ const api = await import(asModule((await compile('./imageApi.ts'))
   .replace("'./jimengCli'", JSON.stringify(jimeng))
   .replaceAll("'./modelCatalog'", JSON.stringify(catalog))))
 
+test('HFSY December catalog admits only models present in both pricing and the authenticated account', async t => {
+  const seen=[]
+  t.mock.method(globalThis,'fetch',async url=>{
+    seen.push(String(url))
+    if(String(url).endsWith('/models'))return Response.json({data:[{id:'kling-4.5-480'},{id:'MiniMax-M4'},{id:'sd-2.5-480-fixed'},{id:'sd-2.5-1080-final'},{id:'sd-2.5-flash-720'},{id:'gpt-image-2'}]})
+    return Response.json({success:true,data:[['kling-4.5-480','视频',.24,true],['MiniMax-M4','文本',0,false],['sd-2.5-480-fixed','视频',4.5,false],['sd-2.5-1080-final','视频',1.4,true],['public-only','视频',1,false]].map(([model_name,tags,model_price,price_per_second_display])=>({model_name,tags,quota_type:1,model_price,price_per_second_display,enable_groups:['default'],supported_endpoint_types:['openai']}))})
+  })
+  const models=await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'})
+  assert.deepEqual(models.map(x=>x.id).sort(),['kling-4.5-480','MiniMax-M4','sd-2.5-480-fixed','sd-2.5-1080-final'].sort())
+  assert.equal(models.find(x=>x.id==='MiniMax-M4').capability,'text')
+  assert.equal(models.find(x=>x.id==='kling-4.5-480').metadata.price.amount,.24)
+  assert.equal(models.find(x=>x.id==='sd-2.5-480-fixed').metadata.price.unit,'request')
+  assert.equal(models.some(x=>x.id==='sd-2.5-flash-720'),false)
+  assert.ok(seen.includes('https://www.hfsyapi.cn/v1/models'))
+})
+
+test('HFSY Kling 4.5 distinguishes prompt and exclusive frame request schemas',async t=>{
+  const bodies=[]
+  t.mock.method(globalThis,'fetch',async(_url,init={})=>{
+    if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'kling-task',status:'completed',result_url:'https://cdn.example.test/kling.mp4'})}
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  for(const tier of ['480','1080']){
+    const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'kling-4.5-'+tier}
+    const options={prompt:'小船经过水面',seconds:45,size:'16:9',aspectRatio:'16:9',resolution:'720p',mode:'text2video'}
+    await api.generateRemoteVideo(settings,options)
+    assert.deepEqual(bodies.at(-1),{model:settings.model,prompt:options.prompt,duration:45,function_mode:'prompt',resolution:tier+'p',ratio:'16:9'})
+    await api.generateRemoteVideo(settings,{...options,mode:'first_last_frame',firstFrame:'https://cdn.example.test/a.png',lastFrame:'https://cdn.example.test/b.png'})
+    assert.deepEqual(bodies.at(-1),{model:settings.model,prompt:options.prompt,duration:45,start_image_url:'https://cdn.example.test/a.png',end_image_url:'https://cdn.example.test/b.png'})
+    const count=bodies.length
+    for(const patch of [{seconds:46},{mode:'image_reference',referenceImages:['https://cdn.example.test/a.png']},{referenceAudios:['https://cdn.example.test/a.mp3']}])await assert.rejects(api.generateRemoteVideo(settings,{...options,...patch}))
+    assert.equal(bodies.length,count)
+    assert.match(api.videoModeLimits(settings.baseUrl,settings.model,'all_reference').unsupported,/不支持/)
+  }
+})
+
+test('HFSY SD fixed and draft use the documented reference and first-frame fields',async t=>{
+  const bodies=[]
+  t.mock.method(globalThis,'fetch',async(_url,init={})=>{
+    if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'sd-task',status:'completed',result_url:'https://cdn.example.test/sd.mp4'})}
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'sd-2.5-480-draft'}
+  const options={prompt:'沿用参考运动',seconds:6,size:'16:9',mode:'all_reference',referenceImages:['https://cdn.example.test/a.png'],referenceVideos:['https://cdn.example.test/a.mp4'],referenceAudios:['https://cdn.example.test/a.mp3']}
+  await api.generateRemoteVideo(settings,options)
+  assert.deepEqual(bodies[0],{model:settings.model,prompt:options.prompt,duration:6,ratio:'16:9',resolution:'480p',image_urls:options.referenceImages,video_urls:options.referenceVideos,audio_urls:options.referenceAudios})
+  await api.generateRemoteVideo({...settings,model:'sd-2.5-480-fixed'},{prompt:'小船',seconds:6,size:'16:9',mode:'image2video',firstFrame:options.referenceImages[0]})
+  assert.deepEqual(bodies[1],{model:'sd-2.5-480-fixed',prompt:'小船',duration:6,start_image_url:options.referenceImages[0]})
+})
+
+test('HFSY NV variants reject reference videos before submission and keep explicit edit support separate',async t=>{
+  let requests=0;t.mock.method(globalThis,'fetch',async()=>{requests++;throw new Error('must not submit')})
+  for(const model of ['sd-2.5-480-nv','sd-2.5-720-nv','sd-2.5-1080-nv','sd-2.5-4k-nv','sd-2.5-480-fixed-nv','happywan-480-nv','happywan-720-nv','happywan-1080-nv']){
+    assert.equal(api.hfsyVideoLimits(model).videos,0)
+    await assert.rejects(api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model},{prompt:'动作',seconds:6,size:'16:9',mode:'all_reference',referenceVideos:['https://cdn.example.test/ref.mp4']}),error=>/不支持视频参考/.test(error.detail))
+  }
+  assert.equal(requests,0)
+  assert.equal(api.videoEditingCapabilities('https://www.hfsyapi.cn/v1','sd-2.5-1080-nv').supported,true)
+  assert.equal(api.videoEditingCapabilities('https://www.hfsyapi.cn/v1','sd-2.5-1080-final').supported,false)
+})
+
+test('HFSY final resolves the sample receipt and submits only draft_task_id plus actual duration once',async t=>{
+  const calls=[],accepted=[]
+  t.mock.method(globalThis,'fetch',async(url,init={})=>{
+    calls.push({url:String(url),body:init.body&&JSON.parse(init.body)})
+    if(String(url).includes('video/query?id=sample-query-id'))return Response.json({success:true,data:{status:'completed',draft_task_id:'real-draft-id',duration:10,draft_expires_at:Math.floor(Date.now()/1000)+60}})
+    if(init.method==='POST')return Response.json({id:'new-final-id',status:'completed',result_url:'https://cdn.example.test/final.mp4'})
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  const result=await api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'sd-2.5-1080-final'},{prompt:'must not send',seconds:4,size:'9:16',resolution:'4k',hfsyDraftSourceTaskId:'sample-query-id',onTaskId:id=>accepted.push(id)})
+  assert.equal(calls[0].url,'https://www.hfsyapi.cn/v1/video/query?id=sample-query-id')
+  assert.deepEqual(calls.filter(x=>x.body).map(x=>x.body),[{model:'sd-2.5-1080-final',draft_task_id:'real-draft-id',duration:10}])
+  assert.deepEqual(accepted,['new-final-id']);assert.equal(result.taskId,'new-final-id');assert.equal(result.duration,10)
+})
+
+test('HFSY final never creates a paid job for incomplete, failed, expired or cancelled samples',async t=>{
+  let receipt,creates=0
+  t.mock.method(globalThis,'fetch',async(_url,init={})=>{if(init.method==='POST'){creates++;throw new Error('must not create')}return Response.json(receipt)})
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'sd-2.5-1080-final'},options={prompt:'',seconds:4,size:'16:9',hfsyDraftSourceTaskId:'sample-id'}
+  for(receipt of [
+    {success:true,data:{status:'in_progress'}},
+    {success:false,message:'channel unavailable'},
+    {success:true,data:{status:'completed',id:'query-id',duration:10}},
+    {success:true,data:{status:'completed',draft_task_id:'draft-id',duration:'10'}},
+    {success:true,data:{status:'completed',draft_task_id:'draft-id',duration:10,draft_expires_at:1}},
+  ])await assert.rejects(api.generateRemoteVideo(settings,options))
+  const controller=new AbortController();controller.abort()
+  await assert.rejects(api.generateRemoteVideo(settings,{...options,signal:controller.signal}),{name:'AbortError'})
+  assert.equal(creates,0)
+})
+
 test('HFSY WAN 3.0 rejects unverified wide ratios before any paid request and retains verified ratios', async (t) => {
   const calls=[]
   t.mock.method(globalThis,'fetch',async(url,init={})=>{
@@ -354,7 +445,7 @@ test('refreshing authenticated HFSY models removes retired families from both ac
   assert.ok(models.every(x=>x.capability==='video'))
 })
 
-test('HFSY reconciles both plaza hosts with account availability without reviving public-only models',async t=>{
+test('HFSY prefers the requested www price page over stale secondary and account-only listings',async t=>{
  const seen=[]
  const row=(model_name,tags)=>({model_name,tags,enable_groups:['default'],supported_endpoint_types:['openai']})
  t.mock.method(globalThis,'fetch',async(url,init)=>{
@@ -366,10 +457,10 @@ test('HFSY reconciles both plaza hosts with account availability without revivin
   return Response.json({data:[{id:'sd-2.5-1080-nv'},{id:'seed-audio-1.5'},{id:'gpt-image-2'}]})
  })
  const models=await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'account-key'})
- assert.equal(models.length,3)
- assert.equal(models.find(m=>m.id==='seed-audio-1.5').capability,'audio')
+ assert.equal(models.length,1)
+ assert.equal(models.some(m=>m.id==='seed-audio-1.5'),false)
  assert.equal(models.find(m=>m.id==='sd-2.5-1080-nv').capability,'video')
- assert.ok(models.some(m=>m.id==='gpt-image-2'))
+ assert.ok(!models.some(m=>m.id==='gpt-image-2'))
  assert.ok(!models.some(m=>m.id==='retired-public-only'))
  assert.ok(seen.includes('https://www.hfsyapi.cn/api/pricing'))
  assert.ok(seen.includes('https://apigo.hfsyapi.cn/api/pricing'))
@@ -705,7 +796,7 @@ test('GRS uses Gemini native JSON and SSE only when the connection selects v1bet
   assert.deepEqual(urls, ['https://grsaiapi.com/v1/chat/completions', 'https://grsaiapi.com/v1beta/models/gemini-3.8-flash:generateContent', 'https://grsaiapi.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse'])
 })
 
-test('HFSY catalogue includes account-enabled documented models beyond the public plaza', async (t) => {
+test('HFSY removes every price-page omission even when account access and local adapters still exist', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const headers = new Headers(init.headers)
     if (String(url).endsWith('/api/pricing')) {
@@ -717,7 +808,20 @@ test('HFSY catalogue includes account-enabled documented models beyond the publi
     return Response.json({ data: [{ id: 'gpt-image-2.6-flare' }, { id: 'wan-3.0-720' }, { id: 'retired-unrecognized-id' }] })
   })
   const result = await api.fetchRemoteModels({ baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test' })
-  assert.deepEqual(result.map(({ id, capability }) => [id, capability]), [['gpt-image-2.6-flare', 'image'], ['retired-unrecognized-id', 'unknown'], ['wan-3.0-720', 'video']])
+  assert.deepEqual(result, [])
+})
+
+test('HFSY uses backup pricing only on primary failure and never falls back to account-only models',async t=>{
+ let failAll=false,malformedAccount=false
+ t.mock.method(globalThis,'fetch',async url=>{
+  if(String(url).endsWith('/models'))return Response.json(malformedAccount?{message:'invalid'}:{data:[{id:'seed-audio-1.5'},{id:'account-only'}]})
+  if(failAll||String(url).includes('www.'))return new Response('unavailable',{status:503})
+  return Response.json({success:true,data:[{model_name:'seed-audio-1.5',tags:'音频',enable_groups:['default'],supported_endpoint_types:['openai']}]})
+ })
+ const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'}
+ assert.deepEqual((await api.fetchRemoteModels(settings)).map(m=>m.id),['seed-audio-1.5'])
+ failAll=true;await assert.rejects(api.fetchRemoteModels(settings),/价格目录暂时不可用/)
+ failAll=false;malformedAccount=true;await assert.rejects(api.fetchRemoteModels(settings),/无效的账号模型目录/)
 })
 
 test('HFSY native images use documented pixel sizes, transparency and GET polling', async (t) => {
@@ -857,9 +961,9 @@ test('HFSY Flash fixed uses its documented limits, native create/query and exclu
   assert.equal(rules.totals.maxVideoSeconds,15)
   assert.deepEqual(rules.media({kind:'video',publicUrl:'https://cdn.example.test/ref.mp4'}).seconds,[3,10])
   assert.equal(api.videoReferenceRules(settings.baseUrl,'minimax-h3').frames,false)
-  assert.equal(api.hfsyVideoLimits('sd-2.5-4k').videos,0)
+  assert.equal(api.hfsyVideoLimits('sd-2.5-4k').videos,10)
   assert.equal(api.videoEditingCapabilities(settings.baseUrl,'sd-2.5-4k').supported,true)
-  assert.equal(api.hfsyVideoLimits('sd-2-vip-1080').videos,0)
+  assert.equal(api.hfsyVideoLimits('sd-2-vip-1080').videos,3)
 })
 
 test('Seedance 2.5 sends 21:9 for generation and adaptive for frame-based requests on Ark and HFSY', async (t) => {
@@ -884,14 +988,16 @@ test('Seedance 2.5 sends 21:9 for generation and adaptive for frame-based reques
     await api.generateRemoteVideo(settings, { ...base, mode: 'image_reference', referenceImages: [firstFrame] })
     await api.generateRemoteVideo(settings, { ...base, mode: 'image2video', firstFrame })
     await api.generateRemoteVideo(settings, { ...base, mode: 'first_last_frame', firstFrame, lastFrame })
-    assert.deepEqual(bodies.slice(-4).map(({ ratio }) => ratio), ['21:9', '21:9', 'adaptive', 'adaptive'])
+    assert.deepEqual(bodies.slice(-4).map(({ ratio }) => ratio), settings === ark ? ['21:9', '21:9', 'adaptive', 'adaptive'] : ['21:9', '21:9', undefined, undefined])
     await assert.rejects(() => api.generateRemoteVideo(settings, {
       ...base, mode: 'first_last_frame', firstFrame, lastFrame, referenceAudios: ['https://cdn.example.test/audio.mp3'],
     }), (error) => /不能与全模态参考素材混用/.test(error.detail))
   }
   assert.equal(bodies.length, 8)
   assert.deepEqual(bodies[3].content.slice(1).map(({ role }) => role), ['first_frame', 'last_frame'])
-  assert.deepEqual(bodies[7].images, [firstFrame, lastFrame])
+  assert.equal(bodies[7].start_image_url, firstFrame)
+  assert.equal(bodies[7].end_image_url, lastFrame)
+  assert.equal('images' in bodies[7], false)
   assert.equal('orientation' in bodies[7], false)
 })
 
@@ -2434,7 +2540,7 @@ test('HappyWan variants retain their documented asset counts, duration, image ag
  for(const model of ['happywan-480','happywan-720','happywan-1080']){
   const limits=api.hfsyVideoLimits(model),rules=api.videoReferenceRules(base,model)
   assert.equal(limits.minSeconds,4);assert.equal(limits.maxSeconds,45);assert.equal(limits.images,50);assert.equal(limits.audios,10);assert.equal(limits.videos,10);assert.equal(limits.maxAssets,50)
-  assert.ok(limits.ratios.includes('21:9'));assert.equal(rules.totals.maxVideoSeconds,15);assert.equal(rules.totals.maxImageBytes,30*1024**2)
+  assert.equal(limits.ratios.includes('21:9'),false);assert.equal(rules.totals.maxVideoSeconds,15);assert.equal(rules.totals.maxImageBytes,undefined)
   const clip=rules.media({kind:'video',url:'https://fixture/video.mp4',publicUrl:'https://fixture/video.mp4'});assert.deepEqual(clip.seconds,[3,10]);assert.equal(clip.maxMB,200)
  }
  const capabilities=api.getHfsyImageCapabilities(base,'seedream-5.5');assert.deepEqual(capabilities.resolutions,['1K','2K'])

@@ -19,6 +19,7 @@
     "build": "node scripts/build-light-theme.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
+    "sync:hfsy": "node scripts/sync-hfsy-catalog.mjs",
     "test:ui": "node src/glassMotion.test.mjs && node src/appearance.test.mjs && node src/cameraWheel.test.mjs",
     "test": "npm run test:i18n && npm run test:providers && npm run test:creation && npm run test:relay && npm run test:toolbox && npm run test:ui && npm run check:prompt-library",
     "test:creation": "node src/creationHistory.test.mjs && node src/assetOrganization.test.mjs && node src/storyboardUi.test.mjs && node src/directorSettings.test.mjs && node src/videoRecreation.test.mjs && node src/floatingWorkbench.test.mjs && node src/videoTaskWait.test.mjs",

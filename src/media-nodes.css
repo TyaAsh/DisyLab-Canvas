@@ -1,5 +1,9 @@
 .audio-node-tools,.media-node-actions,.audio-version-list { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .media-node-error { color:var(--danger,#df8f84); line-height:1.6; overflow-wrap:anywhere; }
+.hfsy-draft-source { display:grid; gap:10px; padding:12px; min-width:0; }
+.hfsy-draft-source label { font-size:12px; font-weight:600; }
+.hfsy-draft-source input { width:100%; min-width:0; box-sizing:border-box; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--surface-strong); color:var(--ink); }
+.hfsy-draft-source p { margin:0; color:var(--muted); font-size:12px; line-height:1.7; }
 
 .audio-player { width:100%; display:grid; gap:12px; }
 .audio-player>svg { width:100%; height:64px; fill:currentColor; }

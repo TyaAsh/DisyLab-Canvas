@@ -12,7 +12,7 @@ import { HFSY_UPLOAD_IMAGE_TYPES, imageMimeFromBytes, videoMimeFromBytes, type M
 import { isDesktopApp, providerFetch, withProviderDeadline } from './providerTransport'
 import type { ApiAuthMode, ModelCapability } from './store'
 import { classifyProviderPayload, extractProviderImages, extractProviderTaskId, extractProviderTaskStatus, providerTaskPollPaths } from './providerLifecycle'
-import { hfsyFixedWanMetadata, defaultMediaModelEnabled, isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog, type ModelMetadata } from './modelCatalog'
+import { hfsyCatalogMetadata, defaultMediaModelEnabled, isRemovedModel, isRemovedProvider, parseHfsyMarketplaceCatalog, parseRemoteModelCatalog, type ModelMetadata } from './modelCatalog'
 import { apiProviderForBase } from './apiProviders'
 import { checkJimengAccount, isJimengCliBase, jimengImageRatios, jimengImageResolutions, listJimengModels, parseJimengJson, readJimengMedia, runJimengCli } from './jimengCli'
 
@@ -42,7 +42,7 @@ export type GeneratedImage = {
   revisedPrompt?: string
 }
 
-export type GeneratedVideo = { blob: Blob; taskId: string; progress: number; sourceUrl?: string }
+export type GeneratedVideo = { blob: Blob; taskId: string; progress: number; sourceUrl?: string; duration?: number }
 export type GeneratedAudio = { blob: Blob; taskId: string; progress: number; sourceUrl?: string; payload: unknown }
 export type AudioGenerationOptions = {
   prompt: string
@@ -60,6 +60,8 @@ export type VideoGenerationOptions = {
   prompt: string
   seconds: number
   sourceSeconds?: number
+  /** Original 480p sample query ID; resolved to draft_task_id before submission. */
+  hfsyDraftSourceTaskId?: string
   size: string
   resolution?: '480p' | '720p' | '768p' | '1080p' | '2k' | '4k'
   aspectRatio?: string
@@ -1751,8 +1753,8 @@ async function fetchGrsaiLiveCatalog(settings: Pick<ApiRequestSettings, 'baseUrl
 }
 
 async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey' | 'authMode'>, signal: AbortSignal): Promise<RemoteModel[]> {
-  // The public plaza omits some documented models. Include those only when
-  // returned by the user's authenticated catalogue.
+  // Both current public pricing and account availability are required.
+  // Prefer the requested www catalogue; apigo is a network fallback only.
   const plazaSettings = { ...settings, baseUrl: 'https://www.hfsyapi.cn/v1' }
   const [account, plaza] = await Promise.all([
     providerFetch(endpoint(settings.baseUrl, 'models'), { headers: compatibleApiHeaders(settings, { Accept: 'application/json' }), signal }),
@@ -1763,19 +1765,18 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
         })
         return response.ok ? parseHfsyMarketplaceCatalog(await response.json() as unknown) : []
       } catch { return [] }
-    })).then(catalogs => [...new Map(catalogs.flat().map(model => [model.id, model])).values()]),
+    })).then(catalogs => catalogs.find(catalog => catalog.length) ?? []),
   ])
   if (!account.ok) throw new Error(await readError(account) || apiErrorSummary(account.status))
-  const available = parseRemoteModelCatalog(await account.json() as unknown)
-  const plazaById = new Map(plaza.map((model) => [model.id, model]))
+  if (!plaza.length) throw new Error('HFSY 价格目录暂时不可用，无法核对可接入型号，请稍后刷新')
+  const accountPayload = await account.json() as { data?: unknown }
+  if (!Array.isArray(accountPayload?.data)) throw new Error('HFSY 返回了无效的账号模型目录，请稍后刷新')
+  const available = parseRemoteModelCatalog(accountPayload)
+  const plazaById = new Map(plaza.map((model) => [model.id.toLowerCase(), model]))
   const models = available.flatMap((model): RemoteModel[] => {
-    const listed = plazaById.get(model.id)
-    if (listed) return [listed]
-    if (getHfsyImageCapabilities(settings.baseUrl, model.id)) return [{ ...model, capability: 'image' }]
-    if (hfsyVideoLimits(model.id) || isHfsyNativeSeedance(model.id)) return [{ ...model, metadata:model.metadata??hfsyFixedWanMetadata(model.id), capability: 'video' }]
-    return [model]
+    const listed = plazaById.get(model.id.toLowerCase())
+    return listed ? [{ ...listed, id: model.id }] : []
   })
-  if (!models.length) throw new Error('HFSY 未返回当前 API Key 可用的已识别模型')
   return models
 }
 
@@ -1968,6 +1969,8 @@ function geminiOmniLimits(model: string, mode: string | undefined, seconds: numb
 }
 
 export function videoModeLimits(baseUrl: string, model: string, mode: VideoGenerationOptions['mode'], videoCount = 0) {
+  if (isHfsyBaseUrl(baseUrl) && model.toLowerCase() === 'sd-2.5-1080-final') return { unsupported: '1080p 正片需要先选择已完成的 480p 样片，不能直接提交普通视频生成' }
+  if (isHfsyBaseUrl(baseUrl) && /^kling-4\.5-(?:480|1080)$/i.test(model) && mode && !['text2video', 'image2video', 'first_last_frame'].includes(mode)) return { unsupported: 'Kling 4.5 支持文生视频、首帧和首尾帧模式，不支持多模态参考或视频编辑' }
   if (mode === 'video_edit' && !videoEditingCapabilities(baseUrl, model).supported) return { unsupported: videoEditingCapabilities(baseUrl, model).detail }
   const provider = apiProviderForBase(baseUrl)?.id
   if (provider === 'xai' && (mode === 'image_reference' || mode === 'all_reference' && !videoCount)) {
@@ -2632,17 +2635,36 @@ export const isHfsyNativeSeedance = (model: string) => /^doubao-seedance-2\.(?:0
 
 /** Prefer per-model limits over grouped examples in the HFSY docs. */
 export function hfsyVideoLimits(model: string): HfsyVideoLimits | undefined {
+  const baseline = hfsyDocumentedVideoLimits(model)
+  if (!baseline) return
+  const latest = hfsyCatalogMetadata(model)?.limits
+  return {
+    ...baseline,
+    images: latest?.images ?? baseline.images, videos: latest?.videos ?? baseline.videos,
+    audios: latest?.audios ?? baseline.audios, prompt: latest?.prompt ?? baseline.prompt,
+    maxAssets: latest?.maxAssets ?? baseline.maxAssets,
+    // Keep the verified narrower WAN gateway contract despite the public table.
+    ratios: /^wan-3\.0/i.test(model.trim()) ? baseline.ratios : latest?.ratios ?? baseline.ratios,
+  }
+}
+
+function hfsyDocumentedVideoLimits(model: string): HfsyVideoLimits | undefined {
   model = model.trim().toLowerCase()
+  if (model === 'sd-2.5-1080-final') return { minSeconds: 4, maxSeconds: 30, images: 0, videos: 0, audios: 0, prompt: 0, ratios: [] }
+  if (/^kling-4\.5-(?:480|1080)$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 2, videos: 0, audios: 0, prompt: 10000, ratios: HFSY_SEEDANCE_RATIOS }
+  if (/^happywan-(?:480|720|1080)-nv$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 50, videos: 0, audios: 10, maxAssets: 50, prompt: 15000, ratios: HFSY_VIDEO_RATIOS }
+  if (/^sd-2\.5-(?:480|720|1080|4k)(?:-fixed)?-nv$/.test(model)) return { minSeconds: 4, maxSeconds: 30, images: 30, videos: 0, audios: 10, prompt: 10000, ratios: HFSY_SEEDANCE_RATIOS }
+  if (/^sd-2\.5-480-(?:fixed|draft)$/.test(model)) return { minSeconds: 4, maxSeconds: 30, images: 30, videos: 10, audios: 10, prompt: 10000, ratios: HFSY_SEEDANCE_RATIOS }
   if (/^happywan-(?:480|720|1080)-fixed-nv$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 50, videos: 0, audios: 10, maxAssets: 50, prompt: 15000, ratios: ['9:16','3:4','1:1','4:3','16:9'] }
   if (/^happywan-(?:480|720|1080)$/.test(model)) return { minSeconds: 4, maxSeconds: 45, images: 50, videos: 10, audios: 10, maxAssets: 50, prompt: 15000, ratios: ['9:16','3:4','1:1','4:3','16:9','21:9'] }
   if (/^sd-2\.5-flash-(?:480|720)(?:-fixed)?$/.test(model)) return {
     minSeconds: 4, maxSeconds: 30, images: 10, videos: 5, audios: 5, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
   }
   if (model === 'sd-2.5-4k') return {
-    minSeconds: 4, maxSeconds: 30, images: 30, videos: 0, audios: 10, prompt: 10_000, ratios: HFSY_VIDEO_RATIOS,
+    minSeconds: 4, maxSeconds: 30, images: 30, videos: 10, audios: 10, prompt: 10_000, ratios: HFSY_SEEDANCE_RATIOS,
   }
   if (/^sd-2-vip-(?:1080|4k)$/.test(model)) return {
-    ...HFSY_LEGACY_SEEDANCE, minSeconds: 4, videos: 0, maxAssets: 12,
+    ...HFSY_LEGACY_SEEDANCE, minSeconds: 4, maxAssets: 12,
   }
   if (/^sd-2\.5(?:-(?:480|720|1080))?(?:-v2)?$/.test(model)) return {
     minSeconds: 4, maxSeconds: 30, images: 30, videos: 10, audios: 10,
@@ -2658,6 +2680,7 @@ export function hfsyVideoLimits(model: string): HfsyVideoLimits | undefined {
   }
   if (/^sd-2(?:-(?:(?:vip|mini|fast)(?:-(?:480|720))?|1080-cheap))?$/.test(model)) return {
     ...HFSY_LEGACY_SEEDANCE,
+    minSeconds: 4,
     prompt: model === 'sd-2' ? 5_000 : /-1080-cheap|-(?:vip|mini)$/.test(model) ? 15_000 : 10_000,
   }
   // HFSY live WAN 3.0 routes reject 21:9 with invalid_aspect_ratio and explicitly
@@ -2701,7 +2724,7 @@ export function videoReferenceRules(baseUrl: string, model: string) {
   const hfsyAgnes = hfsy && model === 'video-2.5'
   const hfsyWanTehui = hfsyWan && model === 'wan-3.0-480-tehui'
   const hfsyVideoTimes: readonly [number, number] | undefined = legacyHfsy || hfsyAgnes || hfsyWanTehui ? [3, 10]
-    : hfsy25 ? (/flash/.test(model) ? [3, 10] : [2, 30]) : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
+    : hfsy25 ? [3, 10] : hfsyWan ? [3, 10] : hfsySeedance ? [2, 15] : undefined
   const h3 = /^minimax-h3(?:-(?:highspeed|lite|max))?$/.test(model)
   const nativeH3 = provider === 'minimax' && h3
   const jimeng = isJimengCliBase(baseUrl)
@@ -2746,16 +2769,16 @@ export function videoReferenceRules(baseUrl: string, model: string) {
     minReferenceImages: limits?.minReferenceImages,
     maxAssets: limits?.maxAssets ?? (apiMart === 'kling-v4' || apiMart === 'kling-v4-flash' ? 15 : undefined) ?? (wan27Reference ? 5 : undefined) ?? (hfsy && /^sd-2-vip-(?:480|720)$/.test(model) ? 12 : undefined),
     totals: {
-      maxImageBytes: fixedHappyWan ? undefined : jimeng ? 30_000_000 : hfsy && /^happywan/.test(model) ? 30 * 1024 ** 2 : hfsyWan ? 25 * 1024 ** 2
+      maxImageBytes: fixedHappyWan ? undefined : hfsy25 ? (model === 'sd-2.5-4k-nv' ? 30 : 200) * 1024 ** 2 : jimeng ? 30_000_000 : hfsy && /^happywan/.test(model) ? undefined : hfsyWan ? 25 * 1024 ** 2
         : hfsy && (legacyHfsy || hfsy25 || hfsyAgnes || hfsySeedance || model === 'kling-o3') ? 30 * 1024 ** 2 : undefined,
       maxVideoSeconds: apiMart === 'kling-v4-flash' ? 20 : apiMart === 'kling-v4' || apiMart === 'seedance25' ? 30
-        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance || hfsy25 && /flash/.test(model) ? 15 : hfsy25 || (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
+        : legacyHfsy || hfsyAgnes || hfsyWan || nativeH3 || hfsySeedance || hfsy25 ? 15 : (seedance && seedance25) ? 30 : seedance ? 15 : undefined,
     },
     exclusiveVideo: grokVideo,
     media: (entry: ReferenceMedia): MediaLimits => {
       const apimartLocal = apiMart && !publicImageSourceUrl(entry.publicUrl ?? (entry.mediaId ? undefined : entry.url))
       if (entry.kind === 'image') {
-        if (fixedHappyWan) return { types: ['image/jpeg','image/png','image/webp','image/bmp'], maxMB: 20, minSide: 400, ...(!entry.publicUrl ? {upload:true} : {}) }
+        if (hfsy && /^happywan-/.test(model)) return { types: ['image/jpeg','image/png','image/webp','image/bmp'], maxMB: 20, minSide: 400, ...(!entry.publicUrl ? {upload:true} : {}) }
         if (apimartLocal) return { ...(apiMart === 'zoe' ? SEEDANCE_IMAGE_LIMITS : {}), types: HFSY_UPLOAD_IMAGE_TYPES, maxMB: 30 }
         if (omni) return { types: GEMINI_IMAGE_TYPES }
         if (apiMart === 'zoe') return { ...SEEDANCE_IMAGE_LIMITS, types: [...SEEDANCE_IMAGE_TYPES, 'image/heic', 'image/heif'] }
@@ -2827,7 +2850,47 @@ export function imageReferenceRules(baseUrl: string, model: string) {
   }
 }
 
+async function generateHfsyFinalVideo(settings: ApiRequestSettings, options: VideoGenerationOptions): Promise<GeneratedVideo> {
+  const sampleId = options.hfsyDraftSourceTaskId?.trim() ?? ''
+  const invalid = (detail: string): never => { throw new GenerationRequestError('platform', '无法将样片转为正片', `${detail}。本次正片生成尚未提交。`) }
+  if (!/^[\w-]{1,160}$/.test(sampleId)) invalid('请选择同一连接下已完成的 480p 样片，或填写样片查询编号')
+  options.signal?.throwIfAborted()
+  let query = await providerFetch(hfsyTaskUrl(settings, 'video', sampleId, true), {
+    method: 'GET', cache: 'no-store', signal: options.signal,
+    headers: providerRelayHeaders(settings, { Authorization: `Bearer ${settings.apiKey}`, Accept: 'application/json' }),
+  })
+  if (query.status === 404 || query.status === 405) query = await providerFetch(hfsyTaskUrl(settings, 'video', sampleId), {
+    method: 'GET', cache: 'no-store', signal: options.signal,
+    headers: providerRelayHeaders(settings, { Authorization: `Bearer ${settings.apiKey}`, Accept: 'application/json' }),
+  })
+  if (!query.ok) throw await createApiError(query)
+  const sample = await query.json() as { success?: boolean; data?: { draft_task_id?: unknown; duration?: unknown; draft_expires_at?: unknown } }
+  const failure = hfsyFailureDetail(sample)
+  if (failure) invalid(failure)
+  if (extractProviderTaskStatus(sample) !== 'completed') invalid('样片尚未完成，请先继续取回原样片')
+  const receipt = sample.data
+  if (typeof receipt?.draft_task_id !== 'string' || !/^[\w-]{1,160}$/.test(receipt.draft_task_id)) invalid('原任务没有返回可转正片的 draft_task_id，不能用查询编号代替')
+  const duration = receipt?.duration
+  if (typeof duration !== 'number' || !Number.isInteger(duration) || duration < 4 || duration > 30) invalid('样片没有返回有效的实际时长')
+  if (receipt?.draft_expires_at !== undefined && (typeof receipt.draft_expires_at !== 'number' || !Number.isFinite(receipt.draft_expires_at) || receipt.draft_expires_at * 1000 <= Date.now())) invalid('样片已过期或有效期无效，请重新生成样片')
+  options.signal?.throwIfAborted()
+  const response = await providerFetch(endpoint(settings.baseUrl, 'video/create'), {
+    method: 'POST', signal: options.signal,
+    headers: providerRelayHeaders(settings, { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ model: settings.model, draft_task_id: receipt!.draft_task_id, duration }),
+  })
+  if (!response.ok) throw await createApiError(response)
+  const task = await response.json() as unknown
+  const createFailure = hfsyFailureDetail(task)
+  if (createFailure) throw new GenerationRequestError('api', 'HFSY 正片生成失败', createFailure)
+  const taskId = extractProviderTaskId(task)
+  if (!taskId) throw new GenerationRequestError('api', '正片接口没有返回任务编号', '请先核对厂商任务与消费记录，再决定是否重新提交。')
+  options.onTaskId?.(taskId)
+  return { ...await resumeHfsyVideoTask(settings, taskId, options, task), duration: Number(duration) }
+}
+
 async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGenerationOptions): Promise<GeneratedVideo> {
+  if (settings.model.toLowerCase() === 'sd-2.5-1080-final') return generateHfsyFinalVideo(settings, options)
   const seedance25 = isSeedance25VideoModel(settings.model)
   const followsFirstFrame = seedance25FollowsFirstFrame(settings.model, options.mode)
   const ratio = followsFirstFrame || seedance25 && (options.aspectRatio === 'auto' || options.aspectRatio === 'adaptive')
@@ -2841,6 +2904,9 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
   const nativeSeedance = isHfsyNativeSeedance(settings.model)
   const editing = options.mode === 'video_edit'
   const model = settings.model.toLowerCase()
+  const kling45 = /^kling-4\.5-(?:480|1080)$/.test(model)
+  const frameMode = options.mode === 'image2video' || options.mode === 'first_last_frame'
+  const explicitFrameFields = frameMode && (seedance25 || kling45 || /^happywan-(?:480|720|1080)-nv$/.test(model)) && !nativeSeedance
   const imageSources = options.mode === 'first_last_frame'
     ? [options.firstFrame, options.lastFrame]
     : options.mode === 'image2video'
@@ -2868,8 +2934,10 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
     if (limits.maxAssets && images.length + videos.length + audios.length > limits.maxAssets) invalid(`${settings.model} 最多支持 ${limits.maxAssets} 个参考素材`)
     if (audios.length && limits.audioRequiresImage && !images.length) invalid('使用音频参考时至少需要一张参考图')
     if (Array.from(options.prompt).length > limits.prompt) invalid(`${settings.model} 提示词不得超过 ${limits.prompt} 字符`)
-    if (!followsFirstFrame && limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) throw new GenerationRequestError('platform', '当前接口不支持所选画幅', `HFSY 的 ${settings.model} 不支持 ${ratio}，当前接口仅支持画面比例 ${limits.ratios.join('、')}。视频生成尚未提交，请更换画幅或连接。`, { code: 'invalid_aspect_ratio' })
+    if (!followsFirstFrame && !explicitFrameFields && limits.ratios && !limits.ratios.includes(seedance25 && ratio === 'adaptive' ? 'auto' : ratio)) throw new GenerationRequestError('platform', '当前接口不支持所选画幅', `HFSY 的 ${settings.model} 不支持 ${ratio}，当前接口仅支持画面比例 ${limits.ratios.join('、')}。视频生成尚未提交，请更换画幅或连接。`, { code: 'invalid_aspect_ratio' })
   }
+  if (kling45 && options.mode && !['text2video', 'image2video', 'first_last_frame'].includes(options.mode)) invalid('Kling 4.5 仅支持文生视频、首帧或首尾帧模式')
+  if (explicitFrameFields && (videos.length || audios.length)) invalid('首尾帧模式不能同时携带参考视频或音频')
   if (options.mode === 'text2video' && (images.length || videos.length)) invalid('文生视频不能携带图片或视频，请切换参考模式')
   if (options.mode === 'image2video' && images.length !== 1) invalid('图生视频需要一张首帧图片')
   if (/^happywan-(?:480|720|1080)-fixed-nv$/.test(model) && options.mode === 'first_last_frame') invalid('当前 HappyWan 按条型号提供图片参考，不支持首尾帧模式')
@@ -2882,7 +2950,6 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
       if (/^asset:\/\/[A-Za-z0-9_-]+$/.test(audio)) return audio
       return requireHfsyPublicMediaUrl(audio, 'audio')
   })
-  const explicitFrameFields = followsFirstFrame && /^sd-2\.5-(?:flash-(?:480|720)(?:-fixed)?|4k)$/.test(model)
   if (explicitFrameFields && !publicImages.length) invalid('请添加视频首帧图片')
   const body = editing ? {
     model: settings.model, mode: 'edit', video_url: publicVideos[0], duration: options.seconds, prompt: options.prompt,
@@ -2907,6 +2974,14 @@ async function generateHfsyVideo(settings: ApiRequestSettings, options: VideoGen
     model: settings.model, prompt: options.prompt, duration: options.seconds,
     start_image_url: publicImages[0],
     ...(options.mode === 'first_last_frame' ? { end_image_url:publicImages[1] } : {}),
+  } : kling45 ? {
+    model: settings.model, prompt: options.prompt, duration: options.seconds,
+    function_mode: 'prompt', resolution: model.endsWith('-1080') ? '1080p' : '480p', ratio,
+  } : model === 'sd-2.5-480-draft' ? {
+    model: settings.model, prompt: options.prompt, duration: options.seconds, ratio, resolution: '480p',
+    ...(publicImages.length ? { image_urls: publicImages } : {}),
+    ...(publicVideos.length ? { video_urls: publicVideos } : {}),
+    ...(publicAudios.length ? { audio_urls: publicAudios } : {}),
   } : {
     model: settings.model,
     prompt: options.prompt,
@@ -3182,7 +3257,7 @@ export function isRecoverableVideoError(error: GenerationRequestError) {
     /视频已生成但|视频任务完成但|视频.*返回了空|任务已完成，但下载失败|视频任务查询暂时中断/.test(error.message))
 }
 
-const HFSY_EDIT_MODELS = new Set(["sd-2.5-1080","sd-2.5-1080-nv","sd-2.5-480","sd-2.5-480-nv","sd-2.5-480-v2","sd-2.5-4k","sd-2.5-4k-nv","sd-2.5-720","sd-2.5-720-nv","sd-2.5-720-v2","sd-2.5-flash-480","sd-2.5-flash-720","sd-2.5-flash-720-fixed"])
+const HFSY_EDIT_MODELS = new Set(["sd-2.5-1080","sd-2.5-1080-nv","sd-2.5-480","sd-2.5-480-fixed","sd-2.5-480-nv","sd-2.5-480-v2","sd-2.5-4k","sd-2.5-4k-nv","sd-2.5-720","sd-2.5-720-nv","sd-2.5-720-v2","sd-2.5-flash-480","sd-2.5-flash-720","sd-2.5-flash-720-fixed"])
 
 export function videoEditingCapabilities(baseUrl: string, model: string) {
   const provider = apiProviderForBase(baseUrl)?.id
@@ -3207,6 +3282,7 @@ export async function generateRemoteVideo(settings: ApiRequestSettings, options:
     model: settings.model,
     prompt: options.prompt,
     seconds: options.seconds,
+    hfsyDraftSourceTaskId: options.hfsyDraftSourceTaskId,
     size: options.size,
     mode: options.mode,
     generateAudio: options.generateAudio,

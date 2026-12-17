@@ -2,12 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Info, X } from 'lucide-react'
 import { getImageModelCapabilities, hfsyVideoLimits, resolveProviderLabel, videoReferenceRules } from './imageApi'
 import { useAnchoredPopover } from './useAnchoredPopover'
-import { hfsyFixedWanMetadata } from './modelCatalog'
+import { hfsyCatalogMetadata } from './modelCatalog'
 import type { ApiModelConfig } from './store'
 
 type Model = Pick<ApiModelConfig, 'id' | 'name' | 'capability' | 'metadata'>
 
 export function modelIntroduction(model: Model) {
+  if (model.id.toLowerCase() === 'sd-2.5-1080-final') return '将已完成且未过期的 480p 样片转为 1080p 正片；沿用样片的提示词、比例、素材与时长，每次正片单独计费。'
   if (model.metadata?.description) return model.metadata.description.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
   const id = model.id.toLowerCase()
   if (/seed-audio/.test(id)) return '根据描述生成配音、音乐或音效，也可以参考图片、视频或音频。参考图片单独使用，视频可以搭配音频。'
@@ -31,6 +32,7 @@ export function modelPriceLabel(model: Model) {
 }
 
 export function modelKeyFacts(baseUrl: string, model: Model) {
+  if (resolveProviderLabel(baseUrl) === 'HFSY' && model.id.toLowerCase() === 'sd-2.5-1080-final') return '480p 样片转正片 · 1080p · 时长跟随样片'
   const image = model.capability === 'image' ? getImageModelCapabilities(baseUrl, model.id) : undefined
   if (image) return [image.resolutions.join(' / '), 'images' in image ? `最多 ${image.images} 张参考图` : undefined, image.outputs.includes('transparent-png') ? '透明背景' : undefined].filter(Boolean).join(' · ')
   const video = model.capability === 'video' && resolveProviderLabel(baseUrl) === 'HFSY' ? hfsyVideoLimits(model.id) : undefined
@@ -49,10 +51,12 @@ export function ModelInformation({ model, baseUrl }: { model: Model; baseUrl: st
   const image = model.capability === 'image' ? getImageModelCapabilities(baseUrl, model.id) : undefined
   const video = model.capability === 'video' && resolveProviderLabel(baseUrl) === 'HFSY' ? hfsyVideoLimits(model.id) : undefined
   const rules = model.capability === 'video' ? videoReferenceRules(baseUrl, model.id) : undefined
-  const metadata = model.metadata??(resolveProviderLabel(baseUrl)==='HFSY'?hfsyFixedWanMetadata(model.id):undefined)
+  const metadata = model.metadata??(resolveProviderLabel(baseUrl)==='HFSY'?hfsyCatalogMetadata(model.id):undefined)
   const priceLabel = modelPriceLabel({...model,metadata})
   const resolution = /(?:^|-)(480|720|1080|4k)(?:-|$)/i.exec(model.id)?.[1].toUpperCase()
-  const facts: Array<[string, string | undefined]> = [
+  const facts: Array<[string, string | undefined]> = resolveProviderLabel(baseUrl) === 'HFSY' && model.id.toLowerCase() === 'sd-2.5-1080-final' ? [
+    ['来源', '已完成且未过期的 sd-2.5-480-draft 样片'], ['清晰度', '1080p'], ['时长与比例', '跟随样片，不能另行修改'],
+  ] : [
     ['清晰度', image?.resolutions.join(' / ') || (resolution && model.capability === 'video' ? `${resolution}${resolution === '4K' ? '' : 'P'}` : metadata?.limits?.resolutions?.join(' / '))],
     ['时长', video ? `${video.minSeconds}–${video.maxSeconds} 秒${video.durations ? `（${video.durations.join(' / ')}）` : ''}` : undefined],
     ['比例', (image?.ratios ?? video?.ratios ?? metadata?.limits?.ratios)?.join(' · ')],
