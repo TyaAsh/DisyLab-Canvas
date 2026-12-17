@@ -33,6 +33,9 @@ import { ImageNodePlaceholder } from './ImageNodePlaceholder'
 import { directorPrompt, serializeDirectorSettings, inheritDirectorSettings, directorSettingsFromRequest, type DirectorSettings } from './directorSettings'
 import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertStoryboardShotAfter, isStoryboardMedia, storyboardShotFromMedia, storyboardVideoNodeId, type Storyboard, type StoryboardShot } from './storyboardModel'
 import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
+import { McpConnectionDialog } from './McpConnectionDialog'
+import { useMcpConnection } from './useMcpConnection'
+import { mcpRevision, type McpGraph, type McpNode } from './mcpWorkspace'
 import { videoTaskConsoleUrl } from './videoTaskWait'
 import { hfsyCatalogMetadata, listedVideoCost } from './modelCatalog'
 import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, pruneHfsyCachedModels, isRetiredProvider } from './providerCatalogSync'
@@ -62,7 +65,7 @@ import { imageRegionPixels, inferAgentImageOperation, legacyStoryboardOperation,
 import { JimengConnection } from './JimengConnection'
 import { isJimengCliBase, JIMENG_LOCAL_BASE, JIMENG_LOCAL_CREDENTIAL, jimengVideoRatios } from './jimengCli'
 import { createContext, Fragment, forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { GenerationRequestError, aspectRatioErrorSummary, readRecoverableVideo, recoverGeneratedVideoTask, isRecoverableVideoError, normalizeOriginalImageBlob, readImageSourceBlob, publicImageSourceUrl, publishHfsyReferenceImage, publishHfsyVideoReferenceVideo, videoReferenceRules, videoReferenceSettingsIssue, videoModeLimits, supportsImageEditMask, imageReferenceRules, hfsyVideoLimits, isHfsyNativeSeedance, seedanceVideoDefaults, getImageModelCapabilities, getGrsaiVideoCapabilities, resolveImageModelOptions, type ImageOutput, type ImageQuality } from './imageApi'
 import { ImageOutputToggles } from './skill-ui/ImageOutputToggles'
 import { StorageDataManager } from './StorageDataManager'
@@ -141,6 +144,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Plug,
   Pilcrow,
   Ratio,
   Search,
@@ -4170,6 +4174,7 @@ function App() {
   const generateVideoNodeRef = useRef<(nodeId: string) => void>(() => undefined)
   const generateTextNodeRef = useRef<() => Promise<unknown>>(async () => undefined)
   const generateImageNodeRef = useRef<() => Promise<unknown>>(async () => undefined)
+  const mcpGenerationRuntimeRef = useRef<{ image?: { nodeId: string; run: () => Promise<unknown> }; text?: { nodeId: string; run: () => Promise<unknown> } }>({})
   const batchExecutionRef = useRef<{ remaining: string[]; originalActiveNodeId: string | null; total: number; completed: number; selectionKey: string; canvasId: string } | null>(null)
   const [batchExecutionUi, setBatchExecutionUi] = useState({ running: false, pendingReview: false, remaining: 0 })
   const generationTaskProjectIdsRef = useRef(new Map<string, string>())
@@ -15860,6 +15865,62 @@ function App() {
   const [agentPriceConnectionId, agentPriceModelId] = agentImageModelKey.split('::')
   const selectedAgentImageModel = enabledImageModels.find(({ connection, model }) => connection.id === agentPriceConnectionId && model.id === agentPriceModelId)
   const agentImageCapabilities = imageModelCapabilities(selectedAgentImageModel)
+  mcpGenerationRuntimeRef.current = {
+    ...(activeGenerationNode ? { image: { nodeId: activeGenerationNode.id, run: () => generateFromActiveImageNode({}) } } : {}),
+    ...(activeTextNode ? { text: { nodeId: activeTextNode.id, run: () => generateFromActiveTextNode({ prompt: activeTextNode.data.promptText?.trim() || activeTextNode.data.body }) } } : {}),
+  }
+  const mcpConnection = useMcpConnection({
+    getGraph: async canvasId => {
+      if (!canvasId || canvasId === activeCanvasIdRef.current) return { projectId: activeProjectIdRef.current, canvasId: activeCanvasIdRef.current, name: canvasName, nodes: canvasGraphRef.current.nodes as McpNode[], edges: canvasGraphRef.current.edges }
+      const canvas = await loadWorkspaceCanvas(canvasId)
+      if (!canvas) throw new Error('画布不存在')
+      return { projectId: canvas.projectId, canvasId: canvas.id, name: canvas.name, nodes: canvas.nodes as McpNode[], edges: canvas.edges as McpGraph['edges'] }
+    },
+    commitGraph: async (graph, expectedRevision) => {
+      const canvas = await loadWorkspaceCanvas(graph.canvasId)
+      if (!canvas || canvas.projectId !== graph.projectId || activeCanvasIdRef.current !== graph.canvasId || activeProjectIdRef.current !== graph.projectId) throw new Error('请先在网页打开要修改的画布')
+      const current = { ...graph, nodes: canvasGraphRef.current.nodes as McpNode[], edges: canvasGraphRef.current.edges }
+      if (mcpRevision(current) !== expectedRevision) throw new Error('画布已变化，请重新读取后再修改')
+      const nextNodes = graph.nodes as CanvasNode[], nextEdges = graph.edges as Edge[]
+      canvasGraphRef.current = { nodes: nextNodes, edges: nextEdges }
+      flushSync(() => { setNodes(nextNodes); setEdges(nextEdges) })
+      await saveWorkspaceCanvas({ ...canvas, nodes: nextNodes, edges: nextEdges })
+    },
+    listCanvases: async projectId => (await listWorkspaceCanvases(projectId)).map(canvas => ({ id: canvas.id, name: canvas.name })),
+    models: () => apiSettings.connections.filter(isConnectionUsable).flatMap(connection => connection.models.filter(model => model.enabled).map(model => ({ connection_id: connection.id, model_id: model.id, name: model.name, provider: connection.name, capability: model.capability, price: model.metadata?.price }))),
+    isBusy: nodeId => ['','image:','text:'].some(prefix => generationTaskControllersRef.current.has(prefix + nodeId)) || canvasGraphRef.current.nodes.some(board => board.data.storyboard?.shots.some(shot => shot.nodeId === nodeId && shot.locked)),
+    generate: async (nodeId, canvasId) => {
+      if (activeCanvasIdRef.current !== canvasId) throw new Error('请先在网页打开要生成的画布')
+      const node = canvasGraphRef.current.nodes.find(node => node.id === nodeId)
+      if (!node) throw new Error('生成节点不存在')
+      if (node.data.kind === 'video') await generateVideoNode(nodeId)
+      else if (node.data.kind === 'audio') await runAudioNode(nodeId, true)
+      else {
+        flushSync(() => { if (node.data.kind === 'image') setActiveGenerationNodeId(nodeId); else setActiveEditorNodeId(nodeId) })
+        const runner = node.data.kind === 'image' ? mcpGenerationRuntimeRef.current.image : mcpGenerationRuntimeRef.current.text
+        if (!runner || runner.nodeId !== nodeId) throw new Error('节点编辑器尚未就绪，请重试查询')
+        await runner.run()
+      }
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+    },
+    cancel: (nodeId, canvasId) => {
+      if (activeCanvasIdRef.current !== canvasId) throw new Error('请先切回任务所在画布再停止')
+      for (const prefix of ['','image:','text:']) generationTaskControllersRef.current.get(prefix + nodeId)?.abort()
+    },
+    readMedia: async node => {
+      const data = node.data as CanvasNode['data'], mediaId = data.imageMediaId || data.videoMediaId || data.audio?.mediaId
+      const stored = mediaId ? await loadHistoryMedia(mediaId) : undefined
+      if (stored) return { blob: stored.blob, name: stored.fileName }
+      const source = data.imageUrl || data.videoUrl || data.audio?.sourceUrl
+      if (!source) throw new Error('节点还没有可取回的素材，请先生成、上传或取回原任务')
+      const blob = await readImageSourceBlob(source, undefined, 'MCP 素材')
+      return { blob, name: data.fileName || data.title || 'DisyLab 素材' }
+    },
+    saveMedia: async (blob, name) => { const id = `mcp-media-${crypto.randomUUID()}`; await saveHistoryMedia({ id, blob, fileName: name, createdAt: new Date().toISOString() }); return id },
+    storage: localStorage,
+    activity: setToastMessage,
+  }, { id: activeProjectId, name: projectName, canvasId: activeCanvasId })
+
   const getAgentImagePlanCostLabel = (plan: AgentImagePlan) => {
     const price = providerPricesByConnection[plan.imageConnectionId ?? '']?.[plan.imageModelId ?? '']
     return price ? formatProviderModelCost(price, normalizeImageGenerationOptions(plan).count, usdToCnyRate?.rate) : null
@@ -17591,6 +17652,7 @@ function App() {
           <button className="canvas-quick-create" aria-label="新建画布" title="在当前项目中新建画布" onClick={() => void addCanvasToCurrentProject()}>
             <Plus size={15} /><span>画布</span>
           </button>
+          <button className="canvas-settings-button mcp-toolbar-button" aria-label="连接 Codex" aria-haspopup="dialog" title={mcpConnection.session ? `Codex · ${mcpConnection.status}` : '连接 Codex'} onClick={() => mcpConnection.setOpen(true)}><Plug size={15}/><span>Codex{mcpConnection.status === '已连接' ? ' · 已连接' : ''}</span></button>
           <button
             className={`canvas-settings-button ${projectSettingsOpen ? 'is-active' : ''}`}
             aria-label="项目设置"
@@ -17610,6 +17672,7 @@ function App() {
           </button>
         </div>
 
+        {mcpConnection.open && <McpConnectionDialog connection={mcpConnection} projectName={projectName}/>}
         <AnimatePresence>
           {projectMenuOpen && (
             <motion.section className="project-brand-menu" initial={{ opacity: 0, y: -6, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -5, scale: .98 }}>
