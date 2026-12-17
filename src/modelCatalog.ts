@@ -188,7 +188,7 @@ const HFSY_PUBLIC_METADATA: Record<string, ModelMetadata> = {
 }
 // END HFSY PUBLIC SNAPSHOT
 
-/** Display fallback only; this snapshot never adds models to an account. */
+/** Reviewed public metadata; this snapshot never grants account access. */
 export function hfsyCatalogMetadata(id: string): ModelMetadata | undefined {
   return readModelMetadata(HFSY_PUBLIC_METADATA[id.trim().toLowerCase()])
 }

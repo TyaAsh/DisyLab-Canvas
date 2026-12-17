@@ -1,14 +1,14 @@
 import { mainstreamTextModelIds } from './textModelPolicy'
-import { defaultMediaModelEnabled, isRemovedModel, hfsyCatalogMetadata, HFSY_PUBLIC_CATALOG_CHECKED_AT } from './modelCatalog'
+import { defaultMediaModelEnabled, isRemovedModel, hfsyCatalogMetadata } from './modelCatalog'
 export { isRemovedProvider as isRetiredProvider } from './modelCatalog'
 import type { ApiModelConfig } from './store'
 
-export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v7'
+export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v8'
 /** Remove old price-page omissions immediately, without deleting task history. */
 export function pruneHfsyCachedModels<T extends { models: ApiModelConfig[]; baseUrl: string; modelsFetchedAt?: string }>(connection: T) {
   let hostname = ''
   try { hostname = new URL(connection.baseUrl).hostname } catch { return connection.models }
-  if (!/^(?:(?:www|api|apigo)\.)?hfsyapi\.cn$/i.test(hostname) || Date.parse(connection.modelsFetchedAt ?? '') >= Date.parse(HFSY_PUBLIC_CATALOG_CHECKED_AT)) return connection.models
+  if (!/^(?:(?:www|api|apigo)\.)?hfsyapi\.cn$/i.test(hostname)) return connection.models
   const models = connection.models.filter(model => hfsyCatalogMetadata(model.id))
   return models.length === connection.models.length ? connection.models : models
 }

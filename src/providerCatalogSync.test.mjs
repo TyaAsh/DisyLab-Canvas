@@ -55,11 +55,11 @@ test('new catalogs remove retired models rather than retaining stale entries', (
   assert.deepEqual(sync.mergeProviderCatalog([model('sd-2.5-flash-720',true)],[],()=>false,{allowEmpty:true}),[])
 })
 
-test('old HFSY caches immediately lose price-page omissions without restricting later live additions or other providers',()=>{
+test('HFSY caches immediately lose price-page omissions even when a server relay returned them recently',()=>{
  const connection={baseUrl:'https://www.hfsyapi.cn/v1',modelsFetchedAt:'2026-12-08T00:00:00Z',models:[model('sd-2.5-flash-720',true),model('gpt-image-2.6-flare',true),model('sd-2.5-480-fixed',true)]}
  assert.deepEqual(sync.pruneHfsyCachedModels(connection).map(m=>m.id),['sd-2.5-480-fixed'])
  const current={...connection,modelsFetchedAt:'2026-12-18T00:00:00Z'}
- assert.equal(sync.pruneHfsyCachedModels(current),current.models)
+ assert.deepEqual(sync.pruneHfsyCachedModels(current).map(m=>m.id),['sd-2.5-480-fixed'])
  assert.equal(sync.pruneHfsyCachedModels({...connection,baseUrl:'https://api.openai.com/v1'}),connection.models)
 })
 

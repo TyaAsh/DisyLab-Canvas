@@ -824,6 +824,13 @@ test('HFSY uses backup pricing only on primary failure and never falls back to a
  failAll=false;malformedAccount=true;await assert.rejects(api.fetchRemoteModels(settings),/无效的账号模型目录/)
 })
 
+test('server-region pricing extras cannot reintroduce models missing from the reviewed www page',async t=>{
+ t.mock.method(globalThis,'fetch',async url=>String(url).endsWith('/models')
+  ?Response.json({data:[{id:'gpt-image-2.6'},{id:'nano-banana-3'},{id:'kling-4.5-480'}]})
+  :Response.json({success:true,data:['gpt-image-2.6','nano-banana-3','kling-4.5-480'].map(model_name=>({model_name,tags:/kling/.test(model_name)?'视频':'图片',enable_groups:['default'],supported_endpoint_types:['openai']}))}))
+ assert.deepEqual((await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'})).map(m=>m.id),['kling-4.5-480'])
+})
+
 test('HFSY native images use documented pixel sizes, transparency and GET polling', async (t) => {
   browserGlobal(t, 'window', { setTimeout(callback) { callback(); return 1 }, clearTimeout() {} })
   const requests = []
