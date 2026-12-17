@@ -1774,7 +1774,9 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
   const available = parseRemoteModelCatalog(accountPayload)
   const plazaById = new Map(plaza.map((model) => [model.id.toLowerCase(), model]))
   const models = available.flatMap((model): RemoteModel[] => {
-    const listed = plazaById.get(model.id.toLowerCase())
+    // Some server relays receive a larger catalogue than the reviewed page.
+    // Require the reviewed www price-page snapshot as well as the live listing.
+    const listed = hfsyCatalogMetadata(model.id) ? plazaById.get(model.id.toLowerCase()) : undefined
     return listed ? [{ ...listed, id: model.id }] : []
   })
   return models
