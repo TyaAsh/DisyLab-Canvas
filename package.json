@@ -20,8 +20,11 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "sync:hfsy": "node scripts/sync-hfsy-catalog.mjs",
+    "mcp": "node scripts/mcp/server.mjs",
+    "mcp:install": "node scripts/mcp/install.mjs",
+    "test:mcp": "node scripts/mcp/bridge.test.mjs && node src/mcpWorkspace.test.mjs",
     "test:ui": "node src/glassMotion.test.mjs && node src/appearance.test.mjs && node src/cameraWheel.test.mjs",
-    "test": "npm run test:i18n && npm run test:providers && npm run test:creation && npm run test:relay && npm run test:toolbox && npm run test:ui && npm run check:prompt-library",
+    "test": "npm run test:i18n && npm run test:providers && npm run test:creation && npm run test:relay && npm run test:toolbox && npm run test:ui && npm run test:mcp && npm run check:prompt-library",
     "test:creation": "node src/creationHistory.test.mjs && node src/assetOrganization.test.mjs && node src/storyboardUi.test.mjs && node src/directorSettings.test.mjs && node src/videoRecreation.test.mjs && node src/floatingWorkbench.test.mjs && node src/videoTaskWait.test.mjs",
     "test:i18n": "node --test src/i18n/i18n.test.mjs src/imageParameterOptions.test.mjs",
     "test:toolbox": "node --disable-warning=ExperimentalWarning --test src/watermark.test.mjs",
@@ -34,6 +37,7 @@
   "dependencies": {
     "@gsap/react": "^2.1.2",
     "@huggingface/transformers": "^4.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tauri-apps/api": "~2.11.0",
     "@tauri-apps/plugin-http": "^2.5.9",
     "@xyflow/react": "^12.6.0",
@@ -49,7 +53,7 @@
     "react-dom": "^19.2.6",
     "three": "^0.185.1",
     "yaml": "^2.9.1",
-    "zod": "^4.4.3",
+    "zod": "^4.6.7",
     "zustand": "^5.0.5"
   },
   "devDependencies": {
