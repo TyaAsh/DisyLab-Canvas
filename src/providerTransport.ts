@@ -54,9 +54,10 @@ export function resolveDesktopProviderRequest(input: string | URL, init?: Reques
   } else if (path.startsWith('/hfsy/')) {
     const base = trustedBase(headers.get('x-disylab-hfsy-base'), 'https://apigo.hfsyapi.cn/v1', HFSY_HOSTS)
     const upstream = path.slice('/hfsy/'.length)
-    target = upstream === '__root__/api/pricing'
-      ? new URL(base.origin + '/api/pricing' + url.search)
-      : new URL(base.origin + '/' + upstream + url.search)
+    if (upstream.startsWith('__root__/')) {
+      if (!['__root__/api/pricing', '__root__/api/status', '__root__/api/usage/token/', '__root__/api/usage/token/fund', '__root__/api/log/token'].includes(upstream) && !/^__root__\/pg\/creative-center\/(?:image|video)-upload$/.test(upstream)) throw new Error('不支持的 HFSY 根路径')
+      target = new URL(base.origin + '/' + upstream.slice('__root__/'.length) + url.search)
+    } else target = new URL(base.origin + base.pathname.replace(/\/$/, '') + '/' + upstream.replace(/^v1(?:beta)?\//, '') + url.search)
   } else if (path.startsWith('/visionary/')) {
     const base = trustedBase(headers.get('x-disylab-visionary-base'), 'https://api.visionary.beer/v1', VISIONARY_HOSTS)
     target = new URL(base.origin + base.pathname.replace(/\/$/, '') + path.slice('/visionary'.length) + url.search)
@@ -74,6 +75,11 @@ export async function providerFetch(input: string | URL, init?: RequestInit) {
   if (isDesktopApp()) {
     const request = resolveDesktopProviderRequest(input, init, window.location.origin)
     if (request) {
+      const path = new URL(input, RELAY_ORIGIN).pathname
+      if (HFSY_HOSTS.includes(request.url.hostname) || path.startsWith('/hfsy/') || path === '/apiyi/media' || path === '/hfsy-reference-relay') {
+        const { desktopProviderFetch } = await import('./desktopHttp')
+        return desktopProviderFetch(request.url, request.init)
+      }
       const { fetch: nativeFetch } = await import('@tauri-apps/plugin-http')
       const headers = new Headers(request.init?.headers)
       // Native requests have no browser origin. Preserve the explicit origin for media relays.

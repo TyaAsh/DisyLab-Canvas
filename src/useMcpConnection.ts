@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createMcpWorkspace, type McpCommand, type McpWorkspace } from './mcpWorkspace'
 import { parseMcpConnectionLink, parseMcpTicket, type McpTicket } from './mcpPairing'
+import { isDesktopApp } from './providerTransport'
+import { useNativeMcp } from './useNativeMcp'
 
 type Session = { port: number; token: string; projectId: string; projectName: string; write: boolean; generate: boolean }
 const SESSION_KEY = 'disylab.mcp.session.v1'
 const sessionValid = (value: unknown): value is Session => !!value && typeof value === 'object' && Number.isInteger((value as Session).port) && (value as Session).port > 0 && (value as Session).port < 65536 && /^[\w-]{43}$/.test((value as Session).token) && typeof (value as Session).projectId === 'string'
 export function useMcpConnection(workspace: McpWorkspace, project: { id: string; name: string; canvasId: string }) {
+  const desktop = isDesktopApp()
+  const native = useNativeMcp(desktop, workspace, project)
   const source = useRef(workspace); source.current = workspace
   const [ticket, setTicket] = useState<McpTicket | undefined>(() => parseMcpTicket(window.location.hash))
   const [open, setOpen] = useState(() => !!parseMcpTicket(window.location.hash))
@@ -18,6 +22,7 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
   const active = useRef<AbortController | null>(null)
   useEffect(() => { if (session) setHasConnectionHistory(true) }, [session])
   useEffect(() => {
+    if (desktop) return
     const read = () => {
       const next = parseMcpTicket(location.hash)
       if (next) { setTicket(next); setError(''); setOpen(true); setAuthorizationOpen(true); history.replaceState(null, '', `${location.pathname}${location.search}`) }
@@ -31,6 +36,7 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
     setTicket(next); setError(''); setOpen(true); setAuthorizationOpen(true)
   }
   useEffect(() => {
+    if (desktop) return
     if (!session) { setStatus('未连接'); return }
     const controller = new AbortController(); active.current = controller
     const adapter = createMcpWorkspace(() => ({ ...source.current, activity: message => { source.current.activity(message); setActivities(current => [message, ...current].slice(0, 8)) } }), { ...session, isActive: () => !controller.signal.aborted })
@@ -86,5 +92,6 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
     if (session) void fetch(`http://127.0.0.1:${session.port}/disconnect`, { method: 'POST', headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(2000) }).catch(() => undefined)
     sessionStorage.removeItem(SESSION_KEY); setSession(null); setError('')
   }
-  return { open, setOpen, authorizationOpen, setAuthorizationOpen, receiveLink, ticket, session, status, error, busy, activities, hasConnectionHistory, connect, disconnect }
+  if (desktop) return { open: native.open, setOpen: native.setOpen, authorizationOpen: false, setAuthorizationOpen, receiveLink, ticket: undefined, session: native.grant ? { ...native.grant, port: 0, token: '' } : null, status: native.grant && native.clients.length ? '已连接' : native.grant ? '等待客户端' : '未授权', error: native.error, busy: native.busy, activities: native.activities, hasConnectionHistory: true, connect: native.authorize, disconnect: () => void native.disconnect(), native }
+  return { open, setOpen, authorizationOpen, setAuthorizationOpen, receiveLink, ticket, session, status, error, busy, activities, hasConnectionHistory, connect, disconnect, native: undefined }
 }

@@ -1,8 +1,8 @@
-# 在 Codex、WorkBuddy 中使用 DisyLab
+# 在 Codex、Grok Build、WorkBuddy 中使用 DisyLab
 
 这一版连接已打开的 DisyLab 网页，可读取和编辑画布，生成文字、图片、视频、音频，并把素材取回客户端的本机工作区或从工作区导入画布。DisyLab 无须安装桌面端。使用的是标准 STDIO MCP，不限定 Codex。
 
-网页入口：**设置 → MCP 连接**。面板内可切换 Codex、WorkBuddy、其他客户端，查看当前连接、生成配置、授权当前项目或断开。客户端显示 MCP 已启动，表示工具已加载；网页显示“已连接”，才表示项目已经授权。
+网页入口：**设置 → MCP 连接**。面板按 Codex、Grok Build、WorkBuddy 排列，查看当前连接、生成配置、授权当前项目或断开。客户端显示 MCP 已启动，表示工具已加载；网页显示“已连接”，才表示项目已经授权。私人桌面版使用内置 Rust 服务，配置方式见[桌面版说明](desktop.md)。
 
 **Edge、Chrome 等外部浏览器均可使用，不需要浏览器扩展。** 如果点击助手返回的链接时被带到内置浏览器，请复制完整链接，回到实际项目所在浏览器，在 **设置 → MCP 连接 → 在当前浏览器连接** 中粘贴并点击“继续授权”。网页会弹出独立的项目授权窗口，默认只读，确认后才建立连接。弹窗关闭后可点击“确认项目授权”再次打开。
 
@@ -29,6 +29,10 @@ codex mcp add disylab -- node /absolute/path/disylab/scripts/mcp/server.mjs --wo
 ```
 
 默认打开 [在线版](https://disylab.pages.dev/)。本地开发可让 Codex 调用 `disylab_connect`，传 `app_url: "http://127.0.0.1:1420/"`。浏览器若询问是否允许网页访问本机连接服务，请确认该页面确为 DisyLab。关闭网页或退出 Codex 后不能继续接收新的指令。
+
+## 首次配置 Grok Build
+
+在源码目录运行 `npm run mcp:install:grok`。安装器备份并合并 `~/.cursor/mcp.json`，保留已有连接器。在 Grok Build 的 Customize → MCP 中启用 `disylab`，新建对话后获取链接并授权网页项目。路径遵循 [Grok Build 官方 MCP 文档](https://docs.grok.com/build/agents-window/mcp)。本地 stdio 连接需要运行在同一台电脑上，远程云端助手无法访问本机服务。
 
 ## 首次配置 WorkBuddy
 

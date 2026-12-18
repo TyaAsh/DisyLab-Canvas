@@ -227,7 +227,12 @@ export function createMcpWorkspace(getWorkspace: () => McpWorkspace, grant: McpG
       return { task_id: task.task_id, state: task.state, error: task.error, node: mcpPublicNode(node, true), provider_task_id: node.data.videoTaskId ?? pendingVideos?.[0]?.taskId ?? node.data.imageTaskId, recoverable_archive: !!pendingVideos?.length, progress: node.data.videoProgress ?? (node.data.audio as Record<string, unknown> | undefined)?.progress, ...(command === 'cancel_task' ? { provider_cancelled: false } : {}) }
     }
     if (command === 'get_asset') {
-      const graph = await graphFor(args.canvas_id), node = nodeFor(graph, args.node_id), { blob, name } = await workspace.readMedia(node, graph.canvasId)
+      const graph = await graphFor(args.canvas_id), node = nodeFor(graph, args.node_id)
+      if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+        const mediaId = valueString(node.data.kind === 'video' ? node.data.videoMediaId : node.data.kind === 'audio' ? (node.data.audio as Record<string, unknown> | undefined)?.mediaId : node.data.imageMediaId)
+        if (mediaId) { workspace.activity(`MCP 已取回原生素材：${valueString(node.data.title)}`); return { nativeMediaId: mediaId, name: valueString(node.data.fileName || node.data.title) } }
+      }
+      const { blob, name } = await workspace.readMedia(node, graph.canvasId)
       if (!blob.size || blob.size > 64 * 1024 ** 2) fail('本次素材取回支持 0–64 MB 的文件，请在网页下载更大的文件')
       workspace.activity(`Codex 已取回素材：${name}`)
       return { data: await blobBase64(blob), mimeType: blob.type, name }

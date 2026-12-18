@@ -35,6 +35,11 @@ import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertS
 import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
 import { McpConnectionIndicator, McpConnectionPanel } from './McpConnectionPanel'
 import { McpAuthorizationDialog } from './McpAuthorizationDialog'
+import { ProviderAccountPanel } from './ProviderAccountPanel'
+import { DesktopModelPanel } from './DesktopModelPanel'
+import { KeyedCanvasStore, useCanvasValue } from './canvasSubscriptions'
+import { useStableEvent } from './useStableEvent'
+import { useNativeThumbnail } from './useNativeThumbnail'
 import { useMcpConnection } from './useMcpConnection'
 import { mcpRevision, presentMcpNode, type McpGraph, type McpNode } from './mcpWorkspace'
 import { videoTaskConsoleUrl } from './videoTaskWait'
@@ -937,7 +942,7 @@ type ImageToolMode = 'grid' | 'crop' | 'expand' | 'studio' | 'color' | 'local-ed
 const ImageToolOpenContext = createContext<(nodeId: string, mode: ImageToolMode) => void>(() => undefined)
 const NodeExtensionMenuContext = createContext<(nodeId: string, anchor: HTMLElement, direction: 'incoming' | 'outgoing') => void>(() => undefined)
 const GroupCollapseContext = createContext<(nodeId: string, collapsed: boolean) => void>(() => undefined)
-const ActiveGenerationNodesContext = createContext<ReadonlySet<string>>(new Set())
+const ActiveGenerationNodesContext = createContext(new KeyedCanvasStore<boolean>())
 const IMAGE_GENERATION_STAGES = {
   preparing: { label: '准备生成', percent: 0 },
   submitting: { label: '等待生成结果', percent: 8 },
@@ -948,7 +953,7 @@ const IMAGE_GENERATION_STAGES = {
 }
 type ImageGenerationStage = keyof typeof IMAGE_GENERATION_STAGES
 type ImageNodeProgress = { stage: ImageGenerationStage; percent: number; fromProvider: boolean; slot: number }
-const ImageGenerationProgressContext = createContext<ReadonlyMap<string, ImageNodeProgress>>(new Map())
+const ImageGenerationProgressContext = createContext(new KeyedCanvasStore<ImageNodeProgress>())
 type VideoModelOption = { connectionId: string; modelId: string; name: string; connectionName: string }
 
 /** Group model connections by the provider behind their actual API endpoint. */
@@ -2586,9 +2591,10 @@ const NodeCard = memo(function NodeCard({
   const openImageTool = useContext(ImageToolOpenContext)
   const openExtensionMenu = useContext(NodeExtensionMenuContext)
   const setGroupCollapsed = useContext(GroupCollapseContext)
-  const activeGenerationNodeIds = useContext(ActiveGenerationNodesContext)
-  const isActivelyGenerating = activeGenerationNodeIds.has(id)
-  const imageProgress = useContext(ImageGenerationProgressContext).get(id)
+  const isActivelyGenerating = useCanvasValue(useContext(ActiveGenerationNodesContext), id) ?? false
+  const imageProgress = useCanvasValue(useContext(ImageGenerationProgressContext), id)
+  const displayImageUrl = useNativeThumbnail(data.imageMediaId, data.imageUrl)
+  const displayReferenceUrl = useNativeThumbnail(data.referenceImageMediaId, data.referenceImageUrl)
   const isGeneratedVideo = data.kind === 'video' && Boolean(data.videoMediaId || data.videoGeneratedAt || data.status === '已完成')
   const isUploadedVideo = data.kind === 'video' && Boolean(data.videoUrl) && data.status === '已上传' && data.videoSource === 'local-upload'
   // Results take precedence over a stale failure status. A node can retain an old
@@ -2678,12 +2684,11 @@ const NodeCard = memo(function NodeCard({
     }
     let disposed = false
     let objectUrl = ''
-    void loadHistoryMedia(data.videoMediaId).then((record) => {
+    const source = isDesktopApp() ? import('./desktopNative').then(async module => (await module.nativeHistoryUrls([data.videoMediaId!])).get(data.videoMediaId!)) : loadHistoryMedia(data.videoMediaId).then(record => { if (!record) return undefined; objectUrl = URL.createObjectURL(record.blob); return objectUrl })
+    void source.then((url) => {
       if (disposed) return
-      setMissingVideoMediaId(record ? undefined : data.videoMediaId)
-      if (!record) { setResolvedVideoUrl(data.videoUrl); return }
-      objectUrl = URL.createObjectURL(record.blob)
-      setResolvedVideoUrl(objectUrl)
+      setMissingVideoMediaId(url ? undefined : data.videoMediaId)
+      setResolvedVideoUrl(url || data.videoUrl)
     }).catch(() => {
       if (!disposed) { setMissingVideoMediaId(data.videoMediaId); setResolvedVideoUrl(data.videoUrl) }
     })
@@ -2701,6 +2706,7 @@ const NodeCard = memo(function NodeCard({
     let disposed = false
     const objectUrls: string[] = []
     void Promise.all(data.videoVariants.map(async (variant) => {
+      if (isDesktopApp() && variant.mediaId) { const module = await import('./desktopNative'); return [variant.id, (await module.nativeHistoryUrls([variant.mediaId])).get(variant.mediaId) || variant.sourceUrl || ''] as const }
       const media = variant.mediaId ? await loadHistoryMedia(variant.mediaId).catch(() => undefined) : undefined
       if (!media || disposed) return [variant.id, variant.sourceUrl ?? ''] as const
       const url = URL.createObjectURL(media.blob)
@@ -2720,6 +2726,15 @@ const NodeCard = memo(function NodeCard({
     setVideoCurrentTime(0)
     setVideoDuration(persistedVideoDuration)
   }, [persistedVideoDuration, resolvedVideoUrl])
+
+  useEffect(() => {
+    const video = videoElementRef.current
+    if (!video || !isDesktopApp()) return
+    const pauseHidden = () => { if (document.hidden) video.pause() }
+    const observer = new IntersectionObserver(entries => { if (entries[0] && !entries[0].isIntersecting) video.pause() })
+    observer.observe(video); document.addEventListener('visibilitychange', pauseHidden)
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', pauseHidden); video.pause() }
+  }, [resolvedVideoUrl])
 
   useEffect(() => {
     if (data.kind !== 'video' || !resolvedVideoUrl) return
@@ -2995,7 +3010,7 @@ const NodeCard = memo(function NodeCard({
           </div>
           <img
             className={canvasImageSurface(data.imageUrl, data.fileName)}
-            src={data.imageUrl}
+            src={displayImageUrl}
             alt={data.fileName || '上传的参考图'}
             draggable={false}
             onLoad={event => {
@@ -3155,7 +3170,7 @@ const NodeCard = memo(function NodeCard({
             <>
               <img
                 className={data.imageUrl ? canvasImageSurface(data.imageUrl, data.fileName) : canvasImageSurface(data.referenceImageUrl || '', data.referenceImageName)}
-                src={data.imageUrl || data.referenceImageUrl}
+                src={displayImageUrl || displayReferenceUrl}
                 alt={data.fileName || data.referenceImageName || '图像节点图片'}
                 draggable={false}
                 onLoad={(event) => {
@@ -3353,7 +3368,8 @@ function useTouchCanvasMode() {
 function App() {
   const resolvedColorAppearance = useSyncExternalStore(subscribeColorAppearance, getResolvedColorAppearance)
   useLocale()
-  const [apiSettingsView, setApiSettingsView] = useState<'api' | 'language' | 'storage' | 'mcp'>('api')
+  const [apiSettingsView, setApiSettingsView] = useState<'api' | 'language' | 'storage' | 'mcp' | 'account'>('api')
+  useLayoutEffect(() => { if (!isDesktopApp() && apiSettingsView === 'account') setApiSettingsView('api') }, [apiSettingsView])
   const [textModelRecoveries, setTextModelRecoveries] = useState<TextModelRecovery[]>([])
   const [generationFailures, setGenerationFailures] = useState<OutputHistoryRecord[]>([])
   const mobileCanvasMode = useMobileCanvasMode()
@@ -4071,6 +4087,7 @@ function App() {
   const [creditRotationIndex, setCreditRotationIndex] = useState(0)
   const [creditsPopoverOpen, setCreditsPopoverOpen] = useState(false)
   const [storageUsage, setStorageUsage] = useState<{ usage: number; quota: number } | null>(null)
+  const [nativeStoragePath, setNativeStoragePath] = useState('')
   const [storageInsights, setStorageInsights] = useState<{ localBytes: number; historyBytes: number; historyCount: number }>({ localBytes: 0, historyBytes: 0, historyCount: 0 })
   const [storageScanning, setStorageScanning] = useState(false)
   const [storageInventory, setStorageInventory] = useState<StorageInventory | null>(null)
@@ -4708,7 +4725,7 @@ function App() {
     if (!canvasImageMediaSignature) return
     let cancelled = false
     const mediaIds = canvasImageMediaSignature.split('|')
-    void Promise.all(mediaIds.map(async (mediaId) => {
+    const loading: Promise<(readonly [string, string] | null)[]> = isDesktopApp() ? import('./desktopNative').then(async module => [...await module.nativeHistoryUrls(mediaIds)]) : Promise.all(mediaIds.map(async (mediaId) => {
       const cached = historyMediaObjectUrlsRef.current.get(mediaId)
       if (cached) return [mediaId, cached] as const
       const media = await loadHistoryMedia(mediaId)
@@ -4716,7 +4733,8 @@ function App() {
       const url = URL.createObjectURL(media.blob)
       historyMediaObjectUrlsRef.current.set(mediaId, url)
       return [mediaId, url] as const
-    })).then((loaded) => {
+    }))
+    void loading.then((loaded) => {
       if (cancelled) return
       const urls = new Map(loaded.filter((item): item is readonly [string, string] => Boolean(item)))
       if (!urls.size) return
@@ -15770,7 +15788,12 @@ function App() {
       const media = inventory.categories.find(category=>category.id==='media')!
       const historyBytes=media.bytes
       setStorageInsights({ localBytes, historyBytes, historyCount: media.entries.length })
-      if (navigator.storage?.estimate) {
+      if (isDesktopApp()) {
+        const { nativeInvoke } = await import('./desktopNative')
+        const native = await nativeInvoke<{ path: string; usage: number }>('native_storage_info')
+        setNativeStoragePath(native.path); setStorageUsage({ usage: native.usage, quota: 0 })
+        setStorageInsights({ localBytes: Math.max(0, native.usage - historyBytes), historyBytes, historyCount: media.entries.length })
+      } else if (navigator.storage?.estimate) {
         const estimate = await navigator.storage.estimate()
         setStorageUsage({ usage: estimate.usage ?? 0, quota: estimate.quota ?? 0 })
       } else {
@@ -16122,6 +16145,13 @@ function App() {
   const audioListedPrice=activeAudioModel?.model.metadata?.price
   const activeAudioCost=audioListedPrice?{label:audioListedPrice.unit==='request'?`约 ¥${audioListedPrice.amount.toFixed(2)}`:`¥${audioListedPrice.amount} / 秒`,title:'模型广场公开价格，实际费用以当前账号分组和厂商调用日志为准'}:{label:activeAudioPrice?(activeAudioPrice.billing==='fixed'?formatProviderModelCost(activeAudioPrice,1,usdToCnyRate?.rate):'按用量计费'):'按厂商计费',title:activeAudioPrice?formatProviderPriceTooltip(activeAudioPrice,usdToCnyRate?.rate):'该模型暂未提供公开价格，实际费用以厂商调用日志为准'}
 
+  const activeNodeStore = useMemo(() => new KeyedCanvasStore<boolean>(), [])
+  const imageProgressStore = useMemo(() => new KeyedCanvasStore<ImageNodeProgress>(), [])
+  useLayoutEffect(() => { activeNodeStore.replace(new Map([...activeGeneratingNodeIds].map(id => [id, true]))); imageProgressStore.replace(imageGenerationProgress) }, [activeGeneratingNodeIds, imageGenerationProgress, activeNodeStore, imageProgressStore])
+  const stableImagePreview = useStableEvent(openNodeImagePreview), stableVideoPreview = useStableEvent(openNodeVideoPreview), stableImageTool = useStableEvent(openImageTool)
+  const stableTextUpdate = useStableEvent(updateNodeBody), stableTextActivate = useStableEvent(activateTextNode), stableTitleUpdate = useStableEvent(updateNodeTitle), stableDataUpdate = useStableEvent(updateNodeData)
+  const stableImageUpload = useStableEvent(uploadImageToNode), stableVideoUpload = useStableEvent(uploadVideoToNode), stableGroupCollapse = useStableEvent(setGroupCollapsed), stableExtensionMenu = useStableEvent(openNodeExtensionMenu)
+
   return (
     <ReferenceAudioLibrary.Provider value={{sources:nodes.filter(node=>node.data.kind==='audio'&&(node.data.audio?.mediaId||node.data.audio?.sourceUrl)).map(node=>({id:node.id,name:node.data.title||node.data.audio?.fileName||'音频'})),add:importVideoReferenceAudio}}>
     <div ref={shellRef} className={`disy-shell ${mobileCanvasMode ? 'is-mobile-canvas' : ''} ${touchCanvasMode ? 'is-touch-canvas' : ''} ${isCanvasInteracting ? 'is-canvas-interacting' : ''} ${agentOpen ? 'has-agent-open' : ''} ${performanceModeActive ? 'is-performance-mode' : ''} ${isNodeDragging ? 'is-node-dragging' : ''}`}>
@@ -16246,23 +16276,23 @@ function App() {
         </motion.div>}
       </AnimatePresence>
       <main className={`canvas-area ${layersOpen && layersDocked ? 'has-layers-docked' : ''}`}>
-        <ActiveGenerationNodesContext.Provider value={activeGeneratingNodeIds}>
-        <ImageGenerationProgressContext.Provider value={imageGenerationProgress}>
+        <ActiveGenerationNodesContext.Provider value={activeNodeStore}>
+        <ImageGenerationProgressContext.Provider value={imageProgressStore}>
         <VideoGenerationContext.Provider value={videoGenerationContextValue}>
-        <ImagePreviewOpenContext.Provider value={openNodeImagePreview}>
-        <VideoPreviewOpenContext.Provider value={openNodeVideoPreview}>
-          <ImageToolOpenContext.Provider value={openImageTool}>
-            <NodeTextUpdateContext.Provider value={updateNodeBody}>
-              <NodeTextActivateContext.Provider value={activateTextNode}>
-              <NodeTitleUpdateContext.Provider value={updateNodeTitle}>
-              <NodeDataUpdateContext.Provider value={updateNodeData}>
+        <ImagePreviewOpenContext.Provider value={stableImagePreview}>
+        <VideoPreviewOpenContext.Provider value={stableVideoPreview}>
+          <ImageToolOpenContext.Provider value={stableImageTool}>
+            <NodeTextUpdateContext.Provider value={stableTextUpdate}>
+              <NodeTextActivateContext.Provider value={stableTextActivate}>
+              <NodeTitleUpdateContext.Provider value={stableTitleUpdate}>
+              <NodeDataUpdateContext.Provider value={stableDataUpdate}>
               <NodeCreationContext.Provider value={creationActions}>
-              <NodeImageUploadContext.Provider value={uploadImageToNode}>
-              <NodeVideoUploadContext.Provider value={uploadVideoToNode}>
+              <NodeImageUploadContext.Provider value={stableImageUpload}>
+              <NodeVideoUploadContext.Provider value={stableVideoUpload}>
               <AudioNodeActions.Provider value={audioNodeActionsValue}>
               <NodeVideoRecoveryContext.Provider value={videoRecoveryContextValue}>
-              <GroupCollapseContext.Provider value={setGroupCollapsed}>
-              <NodeExtensionMenuContext.Provider value={openNodeExtensionMenu}>
+              <GroupCollapseContext.Provider value={stableGroupCollapse}>
+              <NodeExtensionMenuContext.Provider value={stableExtensionMenu}>
           <ReactFlow
           key={`canvas-${activeProjectId}-${activeCanvasId}`}
           nodes={recreationPicking ? nodes.map(node => ({ ...node, selected: recreationPicking.selected.includes(node.id) })) : nodes}
@@ -16588,7 +16618,7 @@ function App() {
           defaultEdgeOptions={{
             type: 'luminous',
           }}
-          onlyRenderVisibleElements={performanceModeActive || touchCanvasMode}
+          onlyRenderVisibleElements={isDesktopApp() || performanceModeActive || touchCanvasMode}
         >
           {showGrid && !performanceModeActive && (
             <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--canvas-dot)" />
@@ -20769,8 +20799,8 @@ function App() {
               <div className="modal-heading api-manager-heading">
                 <div>
                   <span className="eyebrow">设置</span>
-                  <h2 id="api-dialog-title">{apiSettingsView === 'mcp' ? 'MCP 连接' : apiSettingsView === 'language' ? '语言与显示' : apiSettingsView === 'storage' ? '存储空间' : 'API 设置'}</h2>
-                  <p>{apiSettingsView === 'mcp' ? '连接 Codex、WorkBuddy 和其他支持本地 MCP 的 AI 客户端。' : apiSettingsView === 'language' ? '调整界面外观、语言与材质。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
+                  <h2 id="api-dialog-title">{apiSettingsView === 'account' ? '余额与用量' : apiSettingsView === 'mcp' ? 'MCP 连接' : apiSettingsView === 'language' ? '语言与显示' : apiSettingsView === 'storage' ? '存储空间' : isDesktopApp() ? '模型目录' : 'API 设置'}</h2>
+                  <p>{apiSettingsView === 'account' ? '查看 HFSY 账户余额、当前密钥用量和平台调用记录。' : apiSettingsView === 'mcp' ? '连接 Codex、Grok Build 和 WorkBuddy，在对话中操作画布。' : apiSettingsView === 'language' ? '调整界面外观、语言与材质。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : isDesktopApp() ? '查看品牌、模型能力与公开价格，启用需要的创作工具。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
                 </div>
                 <button aria-label="关闭设置" className="modal-close" onClick={() => setApiOpen(false)}>
                   <X size={18} />
@@ -20779,20 +20809,21 @@ function App() {
 
               <div className="settings-shell">
                 <aside className="settings-sidebar" aria-label="设置分类">
-                  <button type="button" className={apiSettingsView === 'api' ? 'is-active' : ''} aria-current={apiSettingsView === 'api' ? 'page' : undefined} onClick={() => setApiSettingsView('api')}><KeyRound size={14} />API 设置</button>
+                  <button type="button" className={apiSettingsView === 'api' ? 'is-active' : ''} aria-current={apiSettingsView === 'api' ? 'page' : undefined} onClick={() => setApiSettingsView('api')}><KeyRound size={14} />{isDesktopApp() ? '模型目录' : 'API 设置'}</button>
                   <button type="button" className={apiSettingsView === 'mcp' ? 'is-active' : ''} aria-current={apiSettingsView === 'mcp' ? 'page' : undefined} onClick={() => setApiSettingsView('mcp')}><Plug size={14} />MCP 连接</button>
+                  {isDesktopApp() && <button type="button" className={apiSettingsView === 'account' ? 'is-active' : ''} aria-current={apiSettingsView === 'account' ? 'page' : undefined} onClick={() => setApiSettingsView('account')}><WalletCards size={14} />余额与用量</button>}
                   <button type="button" className={apiSettingsView === 'language' ? 'is-active' : ''} aria-current={apiSettingsView === 'language' ? 'page' : undefined} onClick={() => setApiSettingsView('language')}><Languages size={14} />语言与显示</button>
                   <button type="button" className={apiSettingsView === 'storage' ? 'is-active' : ''} aria-current={apiSettingsView === 'storage' ? 'page' : undefined} onClick={openStorageSettings}><HardDrive size={14} />存储空间</button>
                 </aside>
-              {apiSettingsView === 'mcp' ? <McpConnectionPanel connection={mcpConnection} projectName={projectName}/> : apiSettingsView === 'language' ? <LanguageSettings/> : apiSettingsView === 'storage' ? <section className="storage-health-panel">{isDesktopApp() && <div className="desktop-storage-settings">
-              <div><strong>本地存储目录</strong><p>手动保存或画布自动保存时，更新此目录里的工作区文件。可通过导入 .disy 恢复项目。</p></div>
+              {apiSettingsView === 'account' && isDesktopApp() ? <ProviderAccountPanel connections={apiSettings.connections} onConfigure={() => setApiSettingsView('api')}/> : apiSettingsView === 'mcp' ? <McpConnectionPanel connection={mcpConnection} projectName={projectName}/> : apiSettingsView === 'language' ? <LanguageSettings/> : apiSettingsView === 'storage' ? <section className="storage-health-panel">{isDesktopApp() && <div className="desktop-storage-settings">
+              <div><strong>工作区备份目录</strong><p>自动保存的工作区文件可用于备份和迁移。数据库与原素材保存在应用数据目录。</p><p className="mcp-file-path">{nativeStoragePath || "扫描后显示实际数据目录"}</p></div>
               <div className="desktop-storage-path" title={desktopStoragePath ?? undefined}>{desktopStoragePath ?? '尚未选择目录'}</div>
               <div className="desktop-storage-actions">
                 <button type="button" disabled={desktopStorageBusy || transferBusy} onClick={() => void saveDesktopCopy(true)}>{desktopStoragePath ? '更换目录' : '选择目录'}</button>
                 {desktopStoragePath && <button type="button" disabled={desktopStorageBusy || transferBusy} onClick={() => void saveDesktopCopy()}>{desktopStorageBusy ? '正在保存…' : '立即保存工作区'}</button>}
               </div>
               {desktopStorageError && <p role="alert">{desktopStorageError}</p>}
-            </div>}<div className="storage-panel-heading"><div className="storage-panel-title"><span className="storage-panel-icon"><HardDrive size={17} /></span><span><strong>存储健康中心</strong><small>检测项目的存储占用与可优化空间</small></span></div><button type="button" className="storage-scan-button" onClick={() => void scanStorage()} disabled={storageScanning}>{storageScanning ? <LoaderCircle size={14} className="is-spinning" /> : <RefreshCw size={14} />}{storageScanning ? '扫描中' : '重新扫描'}</button></div>{storageUsage ? <><div className="storage-health-result"><div className="storage-total"><HardDrive size={30} /><strong>{formatStorageBytes(storageUsage.usage)}</strong><span>{storageUsage.quota ? `占浏览器配额 ${Math.round(storageUsage.usage / storageUsage.quota * 100)}%` : '当前浏览器未提供容量上限'}</span></div>{storageUsage.quota > 0 && <div className="storage-usage-track"><i style={{ width: `${Math.min(100, Math.max(2, storageUsage.usage / storageUsage.quota * 100))}%` }} /></div>}</div><div className="storage-breakdown"><div><span><i className="storage-dot is-project" />浏览器本地数据</span><strong>{formatStorageBytes(storageInsights.localBytes)}</strong></div><div><span><i className="storage-dot is-history" />历史媒体 · {storageInsights.historyCount} 条</span><strong>{formatStorageBytes(storageInsights.historyBytes)}</strong></div></div></> : <div className="storage-health-empty"><HardDrive size={34} /><strong>还没有扫描数据</strong><span>扫描后查看占用明细、优化建议和可释放空间。</span><button type="button" onClick={() => void scanStorage()}><RefreshCw size={14} />开始扫描</button></div>}{storageError && <p className="storage-data-error" role="alert">{storageError}</p>}{storageInventory && <StorageDataManager inventory={storageInventory} busy={storageCleaning || storageScanning || transferBusy} formatBytes={formatStorageBytes} onManage={(category,entry)=>void manageStorageData(category,entry)} onRestoreMedia={restoreStorageMedia} onClean={()=>void cleanStorageMedia()} onDeleteBackup={()=>void removeStorageBackup()} onDeleteArchive={kind=>void removeStorageArchive(kind)} onExport={()=>void exportWholeWorkspace().catch(error=>setStorageError(error instanceof Error ? error.message : '导出失败'))}/>}<div className="storage-health-note"><Info size={14} /><span>{isDesktopApp() ? '应用内数据保存在本机。工作区文件可用于恢复项目或迁移到其他设备。' : '项目数据保存在当前浏览器本地。导出项目包可用于备份或迁移到其他设备。'}</span></div></section> : <div className="api-manager-body">
+            </div>}<div className="storage-panel-heading"><div className="storage-panel-title"><span className="storage-panel-icon"><HardDrive size={17} /></span><span><strong>存储健康中心</strong><small>检测项目的存储占用与可优化空间</small></span></div><button type="button" className="storage-scan-button" onClick={() => void scanStorage()} disabled={storageScanning}>{storageScanning ? <LoaderCircle size={14} className="is-spinning" /> : <RefreshCw size={14} />}{storageScanning ? '扫描中' : '重新扫描'}</button></div>{storageUsage ? <><div className="storage-health-result"><div className="storage-total"><HardDrive size={30} /><strong>{formatStorageBytes(storageUsage.usage)}</strong><span>{storageUsage.quota ? `占浏览器配额 ${Math.round(storageUsage.usage / storageUsage.quota * 100)}%` : isDesktopApp() ? '本机数据库、素材与缓存的实际文件占用' : '当前浏览器未提供容量上限'}</span></div>{storageUsage.quota > 0 && <div className="storage-usage-track"><i style={{ width: `${Math.min(100, Math.max(2, storageUsage.usage / storageUsage.quota * 100))}%` }} /></div>}</div><div className="storage-breakdown"><div><span><i className="storage-dot is-project" />{isDesktopApp() ? "数据库与缓存" : "浏览器本地数据"}</span><strong>{formatStorageBytes(storageInsights.localBytes)}</strong></div><div><span><i className="storage-dot is-history" />历史媒体 · {storageInsights.historyCount} 条</span><strong>{formatStorageBytes(storageInsights.historyBytes)}</strong></div></div></> : <div className="storage-health-empty"><HardDrive size={34} /><strong>还没有扫描数据</strong><span>扫描后查看占用明细、优化建议和可释放空间。</span><button type="button" onClick={() => void scanStorage()}><RefreshCw size={14} />开始扫描</button></div>}{storageError && <p className="storage-data-error" role="alert">{storageError}</p>}{storageInventory && <StorageDataManager inventory={storageInventory} busy={storageCleaning || storageScanning || transferBusy} formatBytes={formatStorageBytes} onManage={(category,entry)=>void manageStorageData(category,entry)} onRestoreMedia={restoreStorageMedia} onClean={()=>void cleanStorageMedia()} onDeleteBackup={()=>void removeStorageBackup()} onDeleteArchive={kind=>void removeStorageArchive(kind)} onExport={()=>void exportWholeWorkspace().catch(error=>setStorageError(error instanceof Error ? error.message : '导出失败'))}/>}<div className="storage-health-note"><Info size={14} /><span>{isDesktopApp() ? '应用内数据保存在本机。工作区文件可用于恢复项目或迁移到其他设备。' : '项目数据保存在当前浏览器本地。导出项目包可用于备份或迁移到其他设备。'}</span></div></section> : isDesktopApp() ? <DesktopModelPanel settings={apiSettings} onChange={saveApiSettings}/> : <div className="api-manager-body">
                 <aside className="api-connection-list">
                   <button type="button" className="api-new-connection" disabled={savingApiConnection} onClick={beginNewApiConnection}>
                     <Plus size={15} /><span>添加 API 连接</span>
@@ -20931,7 +20962,7 @@ function App() {
                     </div>
                   </div>
 
-                  <section className="provider-credits-card" aria-live="polite">
+                  {resolveProviderLabel(apiDraft.baseUrl) !== 'HFSY' && <section className="provider-credits-card" aria-live="polite">
                     <div className="provider-credits-heading">
                       <span><WalletCards size={16} /><strong>{currentProviderCredits?.scope === 'api-key' ? 'Key 可用积分' : '账户积分'}</strong><small>{currentProviderCredits?.scope === 'api-key' ? '显示当前 API Key 的剩余额度' : '仅显示厂商提供余额接口的连接'}</small></span>
                       <button type="button" onClick={() => void refreshProviderCredits()} disabled={creditsLoading}>
@@ -20941,7 +20972,7 @@ function App() {
                     </div>
                     {currentProviderCredits ? <div className="provider-credits-value"><strong>{formatProviderCreditAmount(currentProviderCredits)}</strong><span>{formatProviderCreditUnit(currentProviderCredits)}</span><small>{currentProviderCredits.provider} · {new Intl.DateTimeFormat(getIntlLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(currentProviderCredits.updatedAt))} 更新{formatProviderCreditView(currentProviderCredits).original ? ` · 原始 ${formatProviderCreditView(currentProviderCredits).original}${usdToCnyRate ? ` · 汇率 ${usdToCnyRate.rate.toFixed(4)}（${usdToCnyRate.date}）` : ''}` : ''}</small></div>
                       : <p>{creditsError || '点击“刷新余额”查询当前 API Key 的可用积分。'}</p>}
-                  </section>
+                  </section>}
                   </>}
 
                   {/https?:\/\/(?:www\.)?hfsyapi\.cn(?:[/:]|$)/i.test(apiDraft.baseUrl)&&<HfsyHostingCheck baseUrl={apiDraft.baseUrl} apiKey={apiDraft.apiKey} disabled={apiConnectionBusy}/>}

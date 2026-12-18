@@ -186,6 +186,15 @@ test('Cloudflare HFSY relay only exposes documented root endpoints', async () =>
   assert.equal(response.status, 400)
 })
 
+test('public HFSY relay refuses desktop-only balance, usage and administrative root routes', async t => {
+ let requests=0;t.mock.method(globalThis,'fetch',async()=>{requests++;return Response.json({})})
+ for(const route of ['api/usage/token/','api/usage/token/fund','api/log/token','api/status','api/user/self']){
+  const response=await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/'+route)})
+  assert.equal(response.status,400,route)
+ }
+ assert.equal(requests,0)
+})
+
 test('HFSY relay forwards the official image hosting JSON to the trusted upload endpoint', async (t) => {
   const payload = JSON.stringify({ base64: 'iVBORw0KGgo=', mime_type: 'image/png', filename: 'test.png' })
   t.mock.method(globalThis, 'fetch', async (url, init) => {

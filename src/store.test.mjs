@@ -13,6 +13,20 @@ const cli=data((await compile('./jimengCli.ts')).replace("'./providerTransport'"
 const source=(await compile('./store.ts')).replace("'zustand'",JSON.stringify(import.meta.resolve('zustand'))).replace("'./modelCatalog'",JSON.stringify(catalog)).replace("'./providerCatalogSync'",JSON.stringify(sync)).replace("'./providerTransport'",JSON.stringify(transport)).replace("'./jimengCli'",JSON.stringify(cli))
 let instance=0
 const memory=entries=>{const values=new Map(entries);return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)}}
+test('private desktop seeds only managed HFSY models and persists choices without a credential',async t=>{
+ const before=Object.getOwnPropertyDescriptor(globalThis,'window')
+ Object.defineProperty(globalThis,'window',{configurable:true,value:{__TAURI_INTERNALS__:{}}})
+ t.after(()=>before?Object.defineProperty(globalThis,'window',before):delete globalThis.window)
+ const {store,local}=await setup(t,{connections:[{id:'other',baseUrl:'https://unwanted.test',apiKey:'fake-old-key',models:[]}]})
+ const settings=store.getState().apiSettings
+ assert.equal(settings.connections.length,1);const connection=settings.connections[0]
+ assert.equal(connection.id,'desktop-hfsy');assert.equal(connection.apiKey,'desktop-managed');assert.equal(connection.baseUrl,'https://www.hfsyapi.cn/v1')
+ assert.ok(connection.models.some(model=>model.id==='seedream-5.5-2k'));assert.ok(connection.models.every(model=>model.metadata?.sourceUrl?.startsWith('https://www.hfsyapi.cn/pricing/model?name=')))
+ const next={...settings,connections:[{...connection,models:connection.models.map(model=>({...model,enabled:false}))}]}
+ store.getState().saveApiSettings(next)
+ const saved=JSON.parse(local.getItem('disy-desktop-models'))
+ assert.equal(saved.connections[0].apiKey,undefined);assert.equal(saved.connections[0].balanceToken,undefined);assert.ok(saved.connections[0].models.every(model=>model.enabled===false))
+})
 async function setup(t,settings,secrets={}) {
   const local=memory([['disy-api-settings',JSON.stringify(settings)]])
   const session=memory([['disy-api-secrets',JSON.stringify(secrets)],['disy-api-balance-tokens',JSON.stringify(secrets)]])

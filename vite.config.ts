@@ -197,17 +197,18 @@ const apiYiMediaRelayPlugin: Plugin = {
         const requestedBase = String(request.headers['x-disylab-hfsy-base'] ?? 'https://apigo.hfsyapi.cn/v1')
         const base = new URL(requestedBase)
         const allowedHosts = new Set(['www.hfsyapi.cn', 'api.hfsyapi.cn', 'apigo.hfsyapi.cn'])
-        if (base.protocol !== 'https:' || !allowedHosts.has(base.hostname.toLowerCase()) || !/^\/v1(?:beta)?(?:\/|$)/i.test(base.pathname)) {
+        if (base.protocol !== 'https:' || base.username || base.password || base.port || !allowedHosts.has(base.hostname.toLowerCase()) || !/^\/v1(?:beta)?(?:\/|$)/i.test(base.pathname)) {
           response.statusCode = 400
           response.end(JSON.stringify({ error: { message: '不支持的 HFSY 上游地址' } }))
           return
         }
         // `endpoint()` forwards `/hfsy/v1/...`; resolve relative to the
         // configured `/v1` or `/v1beta` base without duplicating that segment.
-        const rawPath = (request.url || '/')
+        const requestTarget = new URL(request.url || '/', 'http://localhost')
+        const rawPath = requestTarget.pathname
           .replace(/^\/hfsy\/?/, '')
           .replace(/^\/+/, '')
-        const rootCatalogRequest = rawPath === '__root__/api/pricing'
+        const rootCatalogRequest = request.method === 'GET' && rawPath === '__root__/api/pricing'
         const rootUploadRequest = request.method === 'POST' && /^__root__\/pg\/creative-center\/(image|video)-upload$/.test(rawPath)
         if (rawPath.startsWith('__root__/') && !rootCatalogRequest && !rootUploadRequest) {
           response.statusCode = 400
@@ -217,13 +218,14 @@ const apiYiMediaRelayPlugin: Plugin = {
         const upstreamPath = rootCatalogRequest || rootUploadRequest ? rawPath.replace(/^__root__\//, '') : rawPath.replace(/^v1(?:beta)?\//i, '')
         const headers = new Headers()
         for (const [name, value] of Object.entries(request.headers)) {
-          if (['host', 'content-length', 'connection', 'x-disylab-hfsy-base'].includes(name.toLowerCase())) continue
+          if (['host', 'content-length', 'connection', 'cookie', 'x-disylab-hfsy-base'].includes(name.toLowerCase())) continue
           if (Array.isArray(value)) headers.set(name, value.join(', '))
           else if (value) headers.set(name, value)
         }
         headers.set('Accept-Encoding', 'identity')
         const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await readBody(request)
-        const target = new URL(upstreamPath, rootCatalogRequest || rootUploadRequest ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
+        const target = new URL(upstreamPath + requestTarget.search, rootCatalogRequest || rootUploadRequest ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
+        if (/^dashboard\/billing\//.test(upstreamPath)) response.setHeader('Cache-Control', 'no-store')
         const proxyAvailable = await localProxyIsAvailable()
         const upstream = upstreamPath === 'files/image-upload' && request.method === 'POST'
           ? await readMediaWithFallback(

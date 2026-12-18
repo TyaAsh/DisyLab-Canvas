@@ -3,7 +3,14 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createClientConfig, installClientConfig } from './client-config.mjs'
+import { createClientConfig, installClientConfig, clientConfigFile } from './client-config.mjs'
+
+test('Cursor and WorkBuddy use distinct documented global config locations',()=>{
+ const home=path.resolve('test-user')
+ assert.equal(clientConfigFile('cursor',home),path.join(home,'.cursor','mcp.json'))
+ assert.equal(clientConfigFile('workbuddy',home),path.join(home,'.workbuddy','mcp.json'))
+ assert.throws(()=>clientConfigFile('other',home))
+})
 
 test('WorkBuddy config uses real paths, preserves unrelated servers and approvals, and backs up before changing', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'disylab-config-'))
