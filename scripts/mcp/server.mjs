@@ -50,7 +50,7 @@ export async function createDisylabServer({ exportsDir = path.resolve('artifacts
   register('disylab_start_generation', '用节点当前的提示词、参考连线和参数生成一次。可能使用厂商额度；需网页授权生成。立即返回任务编号，再调用 get_task。重试须复用 operation_id。', { canvas_id: id, node_id: id, operation_id: operationId }, 'start_generation', false)
   register('disylab_get_task', '查询生成任务进度和结果；此调用不会创建新的付费任务。', { task_id: id }, 'get_task')
   register('disylab_cancel_task', '停止等待/本地任务；厂商已受理的生成可能继续执行，不能保证撤销或退款。', { task_id: id }, 'cancel_task', false)
-  server.registerTool('disylab_get_asset', { description: '把指定节点当前的原始素材取回到 Codex 工作区，图片还会作为 MCP 图片内容返回。仅能取回授权项目里的素材。', inputSchema: { canvas_id: id, node_id: id }, annotations: { readOnlyHint: true } }, async args => {
+  server.registerTool('disylab_get_asset', { description: '把指定节点当前的原始素材取回到 MCP 客户端的本机工作区，图片还会作为 MCP 图片内容返回。仅能取回授权项目里的素材。', inputSchema: { canvas_id: id, node_id: id }, annotations: { readOnlyHint: true } }, async args => {
     try {
       const media = await bridge.call('get_asset', args)
       if (!mimeExtensions[media.mimeType] || typeof media.data !== 'string' || media.data.length > 90 * 1024 ** 2 || !/^[A-Za-z0-9+/]*={0,2}$/.test(media.data)) throw new Error('网页返回了不支持的素材格式或过大的素材')

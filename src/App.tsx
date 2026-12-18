@@ -33,7 +33,7 @@ import { ImageNodePlaceholder } from './ImageNodePlaceholder'
 import { directorPrompt, serializeDirectorSettings, inheritDirectorSettings, directorSettingsFromRequest, type DirectorSettings } from './directorSettings'
 import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertStoryboardShotAfter, isStoryboardMedia, storyboardShotFromMedia, storyboardVideoNodeId, type Storyboard, type StoryboardShot } from './storyboardModel'
 import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
-import { McpConnectionDialog } from './McpConnectionDialog'
+import { McpConnectionPanel } from './McpConnectionPanel'
 import { useMcpConnection } from './useMcpConnection'
 import { mcpRevision, type McpGraph, type McpNode } from './mcpWorkspace'
 import { videoTaskConsoleUrl } from './videoTaskWait'
@@ -3352,7 +3352,7 @@ function useTouchCanvasMode() {
 function App() {
   const resolvedColorAppearance = useSyncExternalStore(subscribeColorAppearance, getResolvedColorAppearance)
   useLocale()
-  const [apiSettingsView, setApiSettingsView] = useState<'api' | 'language' | 'storage'>('api')
+  const [apiSettingsView, setApiSettingsView] = useState<'api' | 'language' | 'storage' | 'mcp'>('api')
   const [textModelRecoveries, setTextModelRecoveries] = useState<TextModelRecovery[]>([])
   const [generationFailures, setGenerationFailures] = useState<OutputHistoryRecord[]>([])
   const mobileCanvasMode = useMobileCanvasMode()
@@ -15921,6 +15921,13 @@ function App() {
     activity: setToastMessage,
   }, { id: activeProjectId, name: projectName, canvasId: activeCanvasId })
 
+  useEffect(() => {
+    if (!mcpConnection.open) return
+    openApiSettings()
+    setApiSettingsView('mcp')
+    mcpConnection.setOpen(false)
+  }, [mcpConnection.open, mcpConnection.setOpen, openApiSettings])
+
   const getAgentImagePlanCostLabel = (plan: AgentImagePlan) => {
     const price = providerPricesByConnection[plan.imageConnectionId ?? '']?.[plan.imageModelId ?? '']
     return price ? formatProviderModelCost(price, normalizeImageGenerationOptions(plan).count, usdToCnyRate?.rate) : null
@@ -17652,7 +17659,6 @@ function App() {
           <button className="canvas-quick-create" aria-label="新建画布" title="在当前项目中新建画布" onClick={() => void addCanvasToCurrentProject()}>
             <Plus size={15} /><span>画布</span>
           </button>
-          <button className="canvas-settings-button mcp-toolbar-button" aria-label="连接 Codex" aria-haspopup="dialog" title={mcpConnection.session ? `Codex · ${mcpConnection.status}` : '连接 Codex'} onClick={() => mcpConnection.setOpen(true)}><Plug size={15}/><span>Codex{mcpConnection.status === '已连接' ? ' · 已连接' : ''}</span></button>
           <button
             className={`canvas-settings-button ${projectSettingsOpen ? 'is-active' : ''}`}
             aria-label="项目设置"
@@ -17672,7 +17678,6 @@ function App() {
           </button>
         </div>
 
-        {mcpConnection.open && <McpConnectionDialog connection={mcpConnection} projectName={projectName}/>}
         <AnimatePresence>
           {projectMenuOpen && (
             <motion.section className="project-brand-menu" initial={{ opacity: 0, y: -6, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -5, scale: .98 }}>
@@ -20740,8 +20745,8 @@ function App() {
               <div className="modal-heading api-manager-heading">
                 <div>
                   <span className="eyebrow">设置</span>
-                  <h2 id="api-dialog-title">{apiSettingsView === 'language' ? '语言与显示' : apiSettingsView === 'storage' ? '存储空间' : 'API 设置'}</h2>
-                  <p>{apiSettingsView === 'language' ? '调整界面外观、语言与材质。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
+                  <h2 id="api-dialog-title">{apiSettingsView === 'mcp' ? 'MCP 连接' : apiSettingsView === 'language' ? '语言与显示' : apiSettingsView === 'storage' ? '存储空间' : 'API 设置'}</h2>
+                  <p>{apiSettingsView === 'mcp' ? '连接 Codex、WorkBuddy 和其他支持本地 MCP 的 AI 客户端。' : apiSettingsView === 'language' ? '调整界面外观、语言与材质。' : apiSettingsView === 'storage' ? '检查项目的存储占用与可优化空间。' : '分别管理连接、获取模型，并只启用你实际需要的能力。'}</p>
                 </div>
                 <button aria-label="关闭设置" className="modal-close" onClick={() => setApiOpen(false)}>
                   <X size={18} />
@@ -20751,10 +20756,11 @@ function App() {
               <div className="settings-shell">
                 <aside className="settings-sidebar" aria-label="设置分类">
                   <button type="button" className={apiSettingsView === 'api' ? 'is-active' : ''} aria-current={apiSettingsView === 'api' ? 'page' : undefined} onClick={() => setApiSettingsView('api')}><KeyRound size={14} />API 设置</button>
+                  <button type="button" className={apiSettingsView === 'mcp' ? 'is-active' : ''} aria-current={apiSettingsView === 'mcp' ? 'page' : undefined} onClick={() => setApiSettingsView('mcp')}><Plug size={14} />MCP 连接</button>
                   <button type="button" className={apiSettingsView === 'language' ? 'is-active' : ''} aria-current={apiSettingsView === 'language' ? 'page' : undefined} onClick={() => setApiSettingsView('language')}><Languages size={14} />语言与显示</button>
                   <button type="button" className={apiSettingsView === 'storage' ? 'is-active' : ''} aria-current={apiSettingsView === 'storage' ? 'page' : undefined} onClick={openStorageSettings}><HardDrive size={14} />存储空间</button>
                 </aside>
-              {apiSettingsView === 'language' ? <LanguageSettings/> : apiSettingsView === 'storage' ? <section className="storage-health-panel">{isDesktopApp() && <div className="desktop-storage-settings">
+              {apiSettingsView === 'mcp' ? <McpConnectionPanel connection={mcpConnection} projectName={projectName}/> : apiSettingsView === 'language' ? <LanguageSettings/> : apiSettingsView === 'storage' ? <section className="storage-health-panel">{isDesktopApp() && <div className="desktop-storage-settings">
               <div><strong>本地存储目录</strong><p>手动保存或画布自动保存时，更新此目录里的工作区文件。可通过导入 .disy 恢复项目。</p></div>
               <div className="desktop-storage-path" title={desktopStoragePath ?? undefined}>{desktopStoragePath ?? '尚未选择目录'}</div>
               <div className="desktop-storage-actions">
