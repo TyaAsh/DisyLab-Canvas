@@ -28,13 +28,15 @@ export async function onRequest({ request }) {
   const target = new URL(upstreamPath + requestUrl.search, rootCatalog || rootUpload ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
   const headers = new Headers(request.headers)
   for (const name of ['host', 'content-length', 'content-encoding', 'connection', 'x-disylab-hfsy-base']) headers.delete(name)
+  headers.delete('cookie')
   headers.set('accept-encoding', 'identity')
   try {
-    const upstream = await fetch(target, { method: request.method, headers, body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body })
+    const upstream = await fetch(target, { method: request.method, headers, redirect: 'manual', body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body })
     const output = new Headers(CORS)
+    if (/^dashboard\/billing\//.test(upstreamPath)) output.set('cache-control', 'no-store')
     for (const name of ['content-type', 'content-length', 'cache-control', 'etag', 'last-modified', 'x-request-id']) {
       const value = upstream.headers.get(name)
-      if (value) output.set(name, value)
+      if (value && !(name === 'cache-control' && output.has(name))) output.set(name, value)
     }
     return new Response(upstream.body, { status: upstream.status, headers: output })
   } catch {

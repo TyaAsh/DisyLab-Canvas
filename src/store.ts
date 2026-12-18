@@ -1,5 +1,5 @@
 import { isRetiredProvider } from './providerCatalogSync'
-import { isRemovedModel, readModelMetadata, type ModelMetadata } from './modelCatalog'
+import { isRemovedModel, readModelMetadata, reviewedHfsyModels, defaultMediaModelEnabled, type ModelMetadata } from './modelCatalog'
 /*!
  * Copyright (c) 2026 DisyLab. All rights reserved.
  * Proprietary source-available software under LicenseRef-DisyLab-Proprietary.
@@ -101,6 +101,14 @@ function removeSessionCredentials(connectionIds: string[]) {
 }
 
 function readApiSettings(): ApiSettings {
+  if (isDesktopApp()) {
+    let saved: Partial<ApiSettings> = {}
+    try { saved = JSON.parse(localStorage.getItem('disy-desktop-models') ?? '{}') } catch { /* use the reviewed directory */ }
+    const connection = saved.connections?.find(c => c.id === 'desktop-hfsy')
+    const previous = new Map(connection?.models?.map(m => [m.id, m]) ?? [])
+    const models = reviewedHfsyModels().filter(model => !connection?.modelsFetchedAt || previous.has(model.id)).map(model => ({ ...model, enabled: previous.get(model.id)?.enabled ?? (defaultMediaModelEnabled(model) || model.id === 'kling-4.5-480' || model.id === 'deepseek-v4-pro' || /claude/.test(model.id)), manuallyEnabled: previous.get(model.id)?.manuallyEnabled }))
+    return { connections: [{ id: 'desktop-hfsy', name: 'HFSY', baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'desktop-managed', authMode: 'bearer', models, modelsFetchedAt: connection?.modelsFetchedAt }], selectedTextModel: saved.selectedTextModel ?? { connectionId: 'desktop-hfsy', modelId: 'deepseek-v4-pro' }, selectedImageModel: saved.selectedImageModel ?? { connectionId: 'desktop-hfsy', modelId: 'seedream-5.5-2k' } }
+  }
   const secrets = readSecretMap()
   // HFSY does not publish a self-service upload-token flow. Clear the
   // retired session-only upload credential from earlier builds.
@@ -218,6 +226,10 @@ function readApiSettings(): ApiSettings {
 }
 
 function persistApiSettings(settings: ApiSettings) {
+  if (isDesktopApp()) {
+    localStorage.setItem('disy-desktop-models', JSON.stringify({ ...settings, connections: settings.connections.filter(c => c.id === 'desktop-hfsy').map(({ apiKey: _apiKey, balanceToken: _balanceToken, ...c }) => c) }))
+    return
+  }
   const publicSettings = {
     ...settings,
     connections: settings.connections.map(({ apiKey: _apiKey, balanceToken: _balanceToken, ...connection }) => connection),

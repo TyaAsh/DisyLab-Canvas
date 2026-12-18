@@ -24,11 +24,13 @@ const lifecycle = asModule(await compile('./providerLifecycle.ts'))
 const { inferImageOutput, imageOutputIntent } = await import(asModule(await compile('./imageOutputIntent.ts')))
 const catalog = asModule(await compile('./modelCatalog.ts'))
 const transport = asModule(await compile('./providerTransport.ts'))
+const hfsyAccount = asModule((await compile('./hfsyAccount.ts')).replace("'./providerTransport'", JSON.stringify(transport)))
 const providers = asModule(await compile('./apiProviders.ts'))
 const jimeng = asModule((await compile('./jimengCli.ts')).replace("'./providerTransport'", JSON.stringify(transport)))
 const { resolveDesktopProviderRequest } = await import(transport)
 const referenceMediaModule = asModule(await compile('./referenceMediaValidation.ts'))
 const api = await import(asModule((await compile('./imageApi.ts'))
+  .replace("'./hfsyAccount'", JSON.stringify(hfsyAccount))
   .replace("'./textModelPolicy'", JSON.stringify(asModule(await compile('./textModelPolicy.ts'))))
   .replace("'./referenceMediaValidation'", JSON.stringify(referenceMediaModule))
   .replace("'./providerLifecycle'", JSON.stringify(lifecycle))
@@ -687,11 +689,11 @@ test('GPT Image 2 preserves exact portrait ratios while legacy image models reta
   assert.equal(api.resolveImageRequestSize('gpt-image-1.5', '9:16', '1K'), '1024x1536')
 })
 
-test('HFSY credit lookup points users to the console because no public balance API is documented', async () => {
-  await assert.rejects(
-    () => api.fetchProviderCredits({ baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'test' }),
-    /HFSY 官方公开 API 暂未提供余额查询接口/,
-  )
+test('HFSY balance stays unavailable on the public website without sending account requests', async t => {
+  let requests=0
+  t.mock.method(globalThis,'fetch',async()=>{requests++;return Response.json({})})
+  await assert.rejects(()=>api.fetchProviderCredits({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-only-key'}),/仅在私人桌面版/)
+  assert.equal(requests,0)
 })
 
 function browserGlobal(t, name, value) {

@@ -235,6 +235,13 @@ function projectFromLegacy(project: LocalProject): WorkspaceProject {
 }
 
 function openDatabase() {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return import('./desktopDatabase').then(module => module.openDesktopDatabase(openBrowserDatabase))
+  }
+  return openBrowserDatabase()
+}
+
+function openBrowserDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION)
     request.onupgradeneeded = (event) => {

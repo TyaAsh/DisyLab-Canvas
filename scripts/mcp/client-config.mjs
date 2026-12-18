@@ -3,6 +3,11 @@ import { constants } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
+export function clientConfigFile(client, home) {
+  if (!['workbuddy', 'cursor', 'grok-build'].includes(client)) throw new Error('不支持的 JSON MCP 客户端')
+  return path.join(home, client === 'workbuddy' ? '.workbuddy' : '.cursor', 'mcp.json')
+}
+
 export function createClientConfig(workspace, node = process.execPath) {
   const root = path.resolve(workspace)
   return { mcpServers: { disylab: { type: 'stdio', command: node, args: [path.join(root, 'scripts/mcp/server.mjs'), '--workspace', root, '--exports-dir', path.join(root, 'artifacts/disylab-mcp')] } } }

@@ -13,6 +13,7 @@ export function loadVideoThumbnailPoster(reference: VideoThumbnailSource): Promi
   const cached = posterCache.get(key)
   if (cached) return cached
   const task = (async () => {
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && reference.mediaId) return (await import('./desktopNative')).nativeVideoPoster(reference.mediaId)
     const source = await loadVideoThumbnailSource(reference)
     if (!source) throw new Error('视频来源已丢失')
     const video = document.createElement('video')
@@ -65,6 +66,10 @@ export function showVideoThumbnailFrame(video: HTMLVideoElement) {
 }
 
 export async function loadVideoThumbnailSource(reference: VideoThumbnailSource) {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && reference.mediaId) {
+    const { nativeHistoryUrls } = await import('./desktopNative')
+    return (await nativeHistoryUrls([reference.mediaId])).get(reference.mediaId) || reference.url
+  }
   const stored = reference.mediaId ? await loadHistoryMedia(reference.mediaId).catch(() => null) : null
   return stored?.blob.size ? URL.createObjectURL(stored.blob) : reference.url
 }

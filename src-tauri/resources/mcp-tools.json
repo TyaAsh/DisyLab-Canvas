@@ -1,0 +1,578 @@
+{
+  "tools": [
+    {
+      "name": "disylab_connect",
+      "description": "获取一次性网页连接链接。请把链接交给用户打开，在 DisyLab 授权当前项目。不要读取浏览器凭据。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_url": {
+            "type": "string",
+            "enum": [
+              "https://disylab.pages.dev/",
+              "http://127.0.0.1:1420/",
+              "http://localhost:1420/",
+              "http://127.0.0.1:1421/"
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_status",
+      "description": "检查网页连接和项目授权状态，不返回配对密钥。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_get_context",
+      "description": "读取已授权项目和当前画布，包含节点与连线以及 revision。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_list_canvases",
+      "description": "列出已授权项目内的画布。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_get_canvas",
+      "description": "读取项目内指定画布；省略编号读取当前画布。大型画布可通过 node_offset 分页。不含 API Key。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "node_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_get_node",
+      "description": "读取单个节点的文字和提示词。长文本可用 offset、limit 分段读取。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          }
+        },
+        "required": [
+          "canvas_id",
+          "node_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_list_models",
+      "description": "列出当前可用模型及 connection_id、model_id、能力和公开价格，不返回连接凭据。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_edit_canvas",
+      "description": "原子地新增/修改节点或添加参考连线。仅操作当前打开的画布；先读取最新 revision。新节点 id 由调用者指定，便于后续连线。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expected_revision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "description": "本次操作的唯一编号；网络重试必须复用原编号，防止重复付费"
+          },
+          "operations": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "const": "create_node"
+                    },
+                    "node_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "image",
+                        "video",
+                        "audio"
+                      ]
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": -100000,
+                      "maximum": 100000
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": -100000,
+                      "maximum": 100000
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "body": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "connection_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "model_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "aspect_ratio": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "resolution": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "frames",
+                            "reference",
+                            "omni",
+                            "edit"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "node_id",
+                    "kind",
+                    "x",
+                    "y",
+                    "data"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "const": "update_node"
+                    },
+                    "node_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "body": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "connection_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "model_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "aspect_ratio": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "resolution": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "frames",
+                            "reference",
+                            "omni",
+                            "edit"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "node_id",
+                    "data"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "const": "connect_nodes"
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "source",
+                    "target"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "canvas_id",
+          "expected_revision",
+          "operation_id",
+          "operations"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_start_generation",
+      "description": "用节点当前的提示词、参考连线和参数生成一次。可能使用厂商额度；需网页授权生成。立即返回任务编号，再调用 get_task。重试须复用 operation_id。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "description": "本次操作的唯一编号；网络重试必须复用原编号，防止重复付费"
+          }
+        },
+        "required": [
+          "canvas_id",
+          "node_id",
+          "operation_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_get_task",
+      "description": "查询生成任务进度和结果；此调用不会创建新的付费任务。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_cancel_task",
+      "description": "停止等待/本地任务；厂商已受理的生成可能继续执行，不能保证撤销或退款。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_get_asset",
+      "description": "把指定节点当前的原始素材取回到 MCP 客户端的本机工作区，图片还会作为 MCP 图片内容返回。仅能取回授权项目里的素材。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "canvas_id",
+          "node_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "disylab_import_asset",
+      "description": "把安装时配置的工作区内的图片、视频或音频添加到网页画布。只允许工作区真实文件，不接受路径穿越或指向工作区外的链接。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "canvas_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.:-]+$",
+            "description": "本次操作的唯一编号；网络重试必须复用原编号，防止重复付费"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "file_path",
+          "canvas_id",
+          "operation_id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ]
+}

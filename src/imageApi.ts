@@ -3444,7 +3444,11 @@ export async function fetchProviderModelPrices(baseUrl: string): Promise<Provide
 export async function fetchProviderCredits(settings: Pick<ApiRequestSettings, 'baseUrl' | 'apiKey'> & { balanceToken?: string }): Promise<ProviderCredits | null> {
   const normalizedBase = normalizedApiBaseUrl(settings.baseUrl)
   if (isHfsyBaseUrl(normalizedBase)) {
-    throw new Error('HFSY 官方公开 API 暂未提供余额查询接口；请在 HFSY 控制台查看余额。')
+    if (!isDesktopApp()) throw new Error('HFSY 余额与使用日志仅在私人桌面版中提供。')
+    const { fetchHfsyAccount } = await import('./hfsyAccount')
+    const account = await fetchHfsyAccount(settings.apiKey)
+    if (account.available === null) throw new Error('HFSY 账户余额暂不可用，请在“余额与用量”查看查询详情。')
+    return { provider: 'HFSY', amount: account.available, unit: account.currency, scope: 'account', updatedAt: account.updatedAt }
   }
   if (/api\.apimart\.ai|apimart\.ai/i.test(normalizedBase)) {
     const response = await providerFetch('https://api.apimart.ai/v1/balance', {

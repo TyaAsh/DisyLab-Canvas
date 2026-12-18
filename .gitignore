@@ -1,11 +1,13 @@
 node_modules/
 .local/
 artifacts/
-src-tauri/
 dist/
 dist.old.*/
 src-tauri/target/
 src-tauri/gen/
+src-tauri/resources/private/
+*.dpapi
+tauri.personal*.json
 output/
 tmp/
 .tmp-*/

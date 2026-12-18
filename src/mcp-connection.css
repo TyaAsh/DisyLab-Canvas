@@ -92,3 +92,40 @@ html[data-color-appearance="light"] .mcp-client-brand .mcp-codex-logo.is-on-ligh
 .mcp-authorization-permissions input { width:16px; height:16px; margin:4px 0 0; flex:none; accent-color:var(--accent); }
 .mcp-authorization-dialog button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 @media(max-width:560px) { .mcp-link-receiver>div { align-items:stretch; flex-direction:column; } }
+
+/* Settings controls own their typography and states; dialog-wide button rules must not leak in. */
+.mcp-settings-panel .mcp-client-picker { gap:10px; margin:20px 0; }
+.mcp-settings-panel .mcp-client-picker>button { min-height:92px; padding:15px; font:inherit; font-weight:400; box-shadow:none; transform:none; }
+.mcp-settings-panel .mcp-client-picker>button:hover { background:color-mix(in srgb,var(--ink) 4%,transparent); border-color:color-mix(in srgb,var(--ink) 25%,var(--line)); }
+.mcp-settings-panel .mcp-client-picker>button.is-active { border-color:var(--accent-border); background:color-mix(in srgb,var(--accent) 9%,transparent); }
+.mcp-settings-panel .mcp-client-brand { min-height:30px; gap:10px; }
+.mcp-settings-panel .mcp-client-brand strong { font:600 15px/1.4 inherit; font-family:inherit; font-size:15px; font-weight:600; line-height:1.4; }
+.mcp-settings-panel .mcp-brand-icon { width:28px; height:28px; flex:none; object-fit:contain; }
+.mcp-settings-panel .mcp-client-picker small { font-size:12px; margin-top:5px; }
+.mcp-settings-panel .mcp-setup-steps>li { padding-top:22px; padding-bottom:22px; }
+.mcp-settings-panel .mcp-setup-steps h3 { font-size:15px; font-weight:600; }
+.mcp-settings-panel .mcp-step-hint { font-size:12px; }
+.mcp-settings-panel .mcp-browser-help { margin:12px 0; }
+.mcp-settings-panel .mcp-link-receiver { margin:10px 0; }
+.mcp-settings-panel .mcp-copy-control .mcp-copy-button { display:inline-flex; align-items:center; justify-content:center; gap:10px; padding:7px 9px; min-height:34px; margin:0; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--muted); font-family:inherit; font-size:13px; font-weight:400; line-height:1.65; box-shadow:none; transform:none; transition:background .15s,color .15s,border-color .15s; }
+.mcp-settings-panel .mcp-copy-control .mcp-copy-button:hover { color:var(--ink); background:color-mix(in srgb,var(--ink) 5%,transparent); border-color:var(--line); font-weight:400; }
+.mcp-settings-panel .mcp-copy-control .mcp-copy-button:active { background:color-mix(in srgb,var(--ink) 8%,transparent); transform:none; }
+.mcp-settings-panel .mcp-copy-control .mcp-copy-button.is-copied { color:#8ed7ac; background:color-mix(in srgb,#8ed7ac 6%,transparent); }
+html[data-color-appearance="light"] .mcp-settings-panel .mcp-copy-control .mcp-copy-button.is-copied { color:#216846; }
+.mcp-settings-panel .mcp-copy-control.is-example { display:flex; align-items:stretch; }
+.mcp-settings-panel .mcp-copy-control.is-example>.mcp-copy-button { width:100%; justify-content:space-between; padding:11px 12px; text-align:left; border:1px solid var(--line); }
+.mcp-settings-panel .mcp-copy-button-result { min-width:18px; flex:none; font-size:12px; }
+.mcp-settings-panel .mcp-copy-button-result:has(span:not(:empty)) { min-width:66px; }
+.mcp-settings-panel .mcp-example-list { gap:8px; }
+.mcp-settings-panel .mcp-copy-control.is-example .mcp-copy-button-result { min-width:66px; justify-content:flex-end; }
+.mcp-settings-panel .mcp-config-actions>button { min-height:36px; padding:7px 12px; font-size:13px; font-weight:500; }
+.mcp-settings-panel .mcp-config-actions>button:hover { background:color-mix(in srgb,var(--ink) 5%,transparent); }
+.mcp-settings-panel .mcp-native-permissions { display:grid; gap:12px; padding:16px; border:1px solid var(--line); border-radius:10px; }
+.mcp-settings-panel .mcp-native-permissions p { margin:0; }
+.mcp-settings-panel .mcp-native-permissions label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:400; }
+.mcp-settings-panel .mcp-native-permissions input { width:16px; height:16px; flex:none; margin:0; padding:0; accent-color:var(--accent); }
+.mcp-settings-panel .mcp-native-permissions label>span { color:var(--muted); font-size:12px; }
+.mcp-settings-panel .mcp-primary-button { justify-self:start; padding:8px 14px; min-height:36px; border:1px solid var(--accent-border); border-radius:8px; background:var(--accent-soft); color:var(--ink); font:500 13px/1.6 inherit; font-family:inherit; font-size:13px; cursor:pointer; }
+.mcp-settings-panel button:disabled { opacity:.5; cursor:wait; }
+.mcp-settings-panel .mcp-file-path { font:12px/1.7 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
+@media(max-width:650px) { .mcp-settings-panel .mcp-client-picker { grid-template-columns:1fr; gap:8px; } .mcp-settings-panel .mcp-client-picker>button { min-height:68px; padding:12px 14px; } .mcp-settings-panel .mcp-client-brand { min-height:28px; } .mcp-settings-panel .mcp-client-picker small { margin-left:38px; margin-top:0; } }

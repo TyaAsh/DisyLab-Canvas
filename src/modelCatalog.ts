@@ -192,6 +192,9 @@ const HFSY_PUBLIC_METADATA: Record<string, ModelMetadata> = {
 export function hfsyCatalogMetadata(id: string): ModelMetadata | undefined {
   return readModelMetadata(HFSY_PUBLIC_METADATA[id.trim().toLowerCase()])
 }
+export function reviewedHfsyModels(): CatalogModel[] {
+  return Object.entries(HFSY_PUBLIC_METADATA).filter(([id]) => !isRemovedModel({ id })).map(([id, metadata]) => ({ id, name: id, capability: inferModelCapability(id), metadata: readModelMetadata(metadata) }))
+}
 
 export function listedVideoCost(metadata:ModelMetadata|undefined,seconds:number,count=1) {
   const price=metadata?.price
