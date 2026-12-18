@@ -3,7 +3,21 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 const code=ts.transpileModule(await readFile(new URL('./mcpWorkspace.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
-const {createMcpWorkspace,mcpRevision}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
+const {createMcpWorkspace,mcpRevision,presentMcpNode}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
+
+test('MCP media cards get usable geometry, preserve resizing and restore only matching saved media URLs',()=>{
+ const node={id:'test',position:{x:0,y:0},data:{kind:'video',videoAspectRatio:'16:9'}}
+ assert.deepEqual(presentMcpNode(node).style,{width:384,height:216})
+ const image={...node,data:{kind:'image',imageAspectRatio:'16:9',imageMediaId:'saved'}}
+ const sized=presentMcpNode(image)
+ assert.ok(sized.style.width>=300 && sized.style.height>=180)
+ const resized={...image,style:{width:600,height:320}}
+ assert.equal(presentMcpNode(resized),resized)
+ assert.equal(presentMcpNode(image,{...image,data:{...image.data,imageUrl:'blob:live'}}).data.imageUrl,'blob:live')
+ assert.equal(presentMcpNode(image,{...image,data:{...image.data,imageMediaId:'old',imageUrl:'blob:wrong'}}).data.imageUrl,undefined)
+ assert.equal(presentMcpNode(image,undefined,new Map([['saved','blob:cached']])).data.imageUrl,'blob:cached')
+ assert.equal(presentMcpNode(sized),sized)
+})
 function setup(grant={projectId:'project-a',write:true,generate:true}){
  const storage=new Map(),tasks=[],events=[]
  let graph={projectId:'project-a',canvasId:'canvas-a',name:'测试画布',nodes:[{id:'image-a',position:{x:0,y:0},data:{kind:'image',title:'图片',body:'画一只猫',apiKey:'must-not-return',imageModelConnectionId:'conn',imageModelId:'image-model'}}],edges:[]},commits=0,generations=0,busy=false
@@ -103,6 +117,10 @@ test('new paid task receipts change revision while hydrated local display URLs d
  const s=setup();s.graph.nodes[0].data.imageMediaId='saved-image'
  const initial=mcpRevision(s.graph);s.graph.nodes[0].data.imageUrl='blob:refreshed-display'
  assert.equal(mcpRevision(s.graph),initial)
+ s.graph.nodes[0].data.videoFirstFrameMediaId='first-frame'
+ const frameRevision=mcpRevision(s.graph)
+ s.graph.nodes[0].data.videoFirstFrameUrl='blob:refreshed-first-frame'
+ assert.equal(mcpRevision(s.graph),frameRevision)
  s.graph.nodes[0].data.pendingVideoResults=[{taskId:'new-paid-task',sourceUrl:'https://cdn.example.test/result.mp4'}]
  assert.notEqual(mcpRevision(s.graph),initial)
  await assert.rejects(s.edit([{op:'update_node',node_id:'image-a',data:{title:'stale edit'}}],{expected_revision:initial}),/画布已变化/)
@@ -114,6 +132,17 @@ test('assets return raw media and imports persist exactly once without overwriti
  const args={canvas_id:'canvas-a',operation_id:'import-asset-1',mimeType:'image/png',name:'cat.png',data:btoa('image bytes')}
  await s.call('import_asset',args);await s.call('import_asset',args)
  assert.equal(s.graph.nodes.length,2);assert.equal(s.graph.nodes[1].data.imageMediaId,'new-media');assert.equal(s.graph.nodes[1].data.kind,'upload')
+ assert.ok(s.graph.nodes[1].style.width>=180);assert.ok(s.graph.nodes[1].style.height>=180)
+})
+test('exporting a saved video receipt passes its canvas to recovery and never requests a new generation',async()=>{
+ const s=setup()
+ s.graph.nodes[0].data={kind:'video',pendingVideoResults:[{id:'receipt',taskId:'paid-original'}]}
+ s.workspace.readMedia=async(node,canvasId)=>{
+  assert.equal(canvasId,'canvas-a');assert.equal(node.data.pendingVideoResults[0].taskId,'paid-original')
+  return{blob:new Blob(['original video'],{type:'video/mp4'}),name:'original.mp4'}
+ }
+ const asset=await s.call('get_asset',{canvas_id:'canvas-a',node_id:'image-a'})
+ assert.equal(atob(asset.data),'original video');assert.equal(s.generations,0)
 })
 test('revoking access during media I/O prevents the subsequent canvas mutation',async()=>{
  let active=true;const s=setup({projectId:'project-a',write:true,generate:true,isActive:()=>active})

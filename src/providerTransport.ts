@@ -33,6 +33,12 @@ export function resolveDesktopProviderRequest(input: string | URL, init?: Reques
     if (!/^https?:$/.test(target.protocol) || target.username || target.password) throw new Error('不支持的媒体地址')
     const authorization = headers.get('x-disylab-media-authorization')
     headers.delete('authorization')
+    if (target.protocol === 'https:' && /^v\d+-dreamnia\.jimeng\.com$/i.test(target.hostname)) {
+      headers.set('Referer', 'https://jimeng.jianying.com/')
+      headers.set('Origin', 'https://jimeng.jianying.com')
+      headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
+      headers.delete('cookie')
+    }
     if (target.protocol === 'https:' && /(?:^|\.)aixinai\.net$|^www\.qixinai\.net$/i.test(target.hostname)) {
       headers.set('Referer', 'https://www.hfsyapi.cn/')
       headers.set('Origin', 'https://www.hfsyapi.cn')

@@ -1,35 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 import { createMcpWorkspace, type McpCommand, type McpWorkspace } from './mcpWorkspace'
+import { parseMcpConnectionLink, parseMcpTicket, type McpTicket } from './mcpPairing'
 
-type Ticket = { port: number; code: string }
 type Session = { port: number; token: string; projectId: string; projectName: string; write: boolean; generate: boolean }
 const SESSION_KEY = 'disylab.mcp.session.v1'
 const sessionValid = (value: unknown): value is Session => !!value && typeof value === 'object' && Number.isInteger((value as Session).port) && (value as Session).port > 0 && (value as Session).port < 65536 && /^[\w-]{43}$/.test((value as Session).token) && typeof (value as Session).projectId === 'string'
-export function parseMcpTicket(hash: string): Ticket | undefined {
-  const value = new URLSearchParams(hash.replace(/^#/, '')).get('disylab-mcp')
-  if (!value || value.length > 800) return
-  try {
-    const ticket = JSON.parse(atob(value.replace(/-/g, '+').replace(/_/g, '/'))) as Ticket
-    if (Number.isInteger(ticket.port) && ticket.port > 0 && ticket.port < 65536 && /^[\w-]{43}$/.test(ticket.code)) return ticket
-  } catch { /* not a valid one-time pairing link */ }
-}
 export function useMcpConnection(workspace: McpWorkspace, project: { id: string; name: string; canvasId: string }) {
   const source = useRef(workspace); source.current = workspace
-  const [ticket, setTicket] = useState<Ticket | undefined>(() => parseMcpTicket(window.location.hash))
+  const [ticket, setTicket] = useState<McpTicket | undefined>(() => parseMcpTicket(window.location.hash))
   const [open, setOpen] = useState(() => !!parseMcpTicket(window.location.hash))
+  const [authorizationOpen, setAuthorizationOpen] = useState(() => !!parseMcpTicket(window.location.hash))
   const [session, setSession] = useState<Session | null>(() => {
     try { const saved: unknown = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null'); return sessionValid(saved) ? saved : null } catch { return null }
   })
   const [status, setStatus] = useState('未连接'), [error, setError] = useState(''), [busy, setBusy] = useState(false), [activities, setActivities] = useState<string[]>([])
+  const [hasConnectionHistory, setHasConnectionHistory] = useState(() => !!session)
   const active = useRef<AbortController | null>(null)
+  useEffect(() => { if (session) setHasConnectionHistory(true) }, [session])
   useEffect(() => {
     const read = () => {
       const next = parseMcpTicket(location.hash)
-      if (next) { setTicket(next); setOpen(true); history.replaceState(null, '', `${location.pathname}${location.search}`) }
+      if (next) { setTicket(next); setError(''); setOpen(true); setAuthorizationOpen(true); history.replaceState(null, '', `${location.pathname}${location.search}`) }
     }
     read(); window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
   }, [])
+  const receiveLink = (value: string) => {
+    const next = parseMcpConnectionLink(value, window.location.origin)
+    if (busy) throw new Error('正在连接，请等待当前请求完成后再使用新链接。')
+    setTicket(next); setError(''); setOpen(true); setAuthorizationOpen(true)
+  }
   useEffect(() => {
     if (!session) { setStatus('未连接'); return }
     const controller = new AbortController(); active.current = controller
@@ -76,7 +76,8 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
       if (!response.ok) throw new Error(data.error ?? '连接失败')
       const connected = { ...data, port: ticket.port, projectName: project.name }
       if (!sessionValid(connected)) throw new Error('MCP 服务返回的连接信息无效')
-      active.current?.abort(); sessionStorage.setItem(SESSION_KEY, JSON.stringify(connected)); setSession(connected); setTicket(undefined)
+      active.current?.abort(); sessionStorage.setItem(SESSION_KEY, JSON.stringify(connected)); setSession(connected); setTicket(undefined); setAuthorizationOpen(false)
+      source.current.activity(`MCP 已授权连接项目“${project.name}”`)
     } catch (error) { setError(error instanceof Error && !/fetch/i.test(error.message) ? error.message : '无法连接本机 MCP 服务。请在 MCP 客户端获取新链接，并允许浏览器访问本机。') }
     finally { setBusy(false) }
   }
@@ -85,5 +86,5 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
     if (session) void fetch(`http://127.0.0.1:${session.port}/disconnect`, { method: 'POST', headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(2000) }).catch(() => undefined)
     sessionStorage.removeItem(SESSION_KEY); setSession(null); setError('')
   }
-  return { open, setOpen, ticket, session, status, error, busy, activities, connect, disconnect }
+  return { open, setOpen, authorizationOpen, setAuthorizationOpen, receiveLink, ticket, session, status, error, busy, activities, hasConnectionHistory, connect, disconnect }
 }

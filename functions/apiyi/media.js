@@ -10,6 +10,7 @@ export function mediaHostAllowed(url) {
     && (/(?:^|\.)apiyi\.com$|(?:^|\.)volces\.com$|(?:^|\.)aliyuncs\.com$|(?:^|\.)visionary\.beer$|(?:^|\.)aixinai\.net$|(?:^|\.)gptgod\.online$|(?:^|\.)gptgod\.com$|^www\.qixinai\.net$|^file\.hfsyapi\.cn$|^file[1-9]\d?\.aitohumanize\.com$/i.test(url.hostname)
       || ['vidgen.x.ai', 'veo-video.gptkey.asia'].includes(url.hostname)
       || /^v\d+-octo-download\.jianying\.com$/i.test(url.hostname)
+      || /^v\d+-dreamnia\.jimeng\.com$/i.test(url.hostname)
       || url.hostname === '38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com'
       || ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev'].includes(url.hostname)
       || (url.hostname === '8899c23401e9d8eb6bf66cf5e6a08877.r2.cloudflarestorage.com' && url.pathname.startsWith('/video/')))
@@ -36,6 +37,11 @@ export async function onRequest({ request }) {
         headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
         const authorization = request.headers.get('x-disylab-media-authorization')
         if (authorization?.startsWith('Bearer ')) headers.set('Authorization', authorization)
+      }
+      if (/^v\d+-dreamnia\.jimeng\.com$/i.test(current.hostname)) {
+        headers.set('Referer', 'https://jimeng.jianying.com/')
+        headers.set('Origin', 'https://jimeng.jianying.com')
+        headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
       }
       upstream = await fetch(current, { headers, redirect: 'manual' })
       if (![301, 302, 303, 307, 308].includes(upstream.status)) break

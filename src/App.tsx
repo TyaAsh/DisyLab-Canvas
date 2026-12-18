@@ -33,9 +33,10 @@ import { ImageNodePlaceholder } from './ImageNodePlaceholder'
 import { directorPrompt, serializeDirectorSettings, inheritDirectorSettings, directorSettingsFromRequest, type DirectorSettings } from './directorSettings'
 import { changeStoryboardShot, moveStoryboardShot, removeStoryboardShot, insertStoryboardShotAfter, isStoryboardMedia, storyboardShotFromMedia, storyboardVideoNodeId, type Storyboard, type StoryboardShot } from './storyboardModel'
 import { VideoTaskWaitNotice } from './VideoTaskWaitNotice'
-import { McpConnectionPanel } from './McpConnectionPanel'
+import { McpConnectionIndicator, McpConnectionPanel } from './McpConnectionPanel'
+import { McpAuthorizationDialog } from './McpAuthorizationDialog'
 import { useMcpConnection } from './useMcpConnection'
-import { mcpRevision, type McpGraph, type McpNode } from './mcpWorkspace'
+import { mcpRevision, presentMcpNode, type McpGraph, type McpNode } from './mcpWorkspace'
 import { videoTaskConsoleUrl } from './videoTaskWait'
 import { hfsyCatalogMetadata, listedVideoCost } from './modelCatalog'
 import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, pruneHfsyCachedModels, isRetiredProvider } from './providerCatalogSync'
@@ -4682,6 +4683,15 @@ function App() {
     })
   }, [agentPlans, generationHistory])
 
+  useEffect(() => {
+    // Repair saved nodes missing geometry without changing user-resized cards.
+    const repaired = nodes.map(node => presentMcpNode(node as McpNode, undefined, historyMediaObjectUrlsRef.current) as CanvasNode)
+    if (repaired.some((node, index) => node !== nodes[index])) setNodes(current => {
+      const next = current.map(node => presentMcpNode(node as McpNode, undefined, historyMediaObjectUrlsRef.current) as CanvasNode)
+      return next.some((node, index) => node !== current[index]) ? next : current
+    })
+  }, [nodes, setNodes])
+
   const canvasImageMediaSignature = useMemo(() => Array.from(new Set(nodes.flatMap((node) => [
     node.data.imageMediaId,
     node.data.referenceImageMediaId,
@@ -6922,7 +6932,7 @@ function App() {
   }
 
   const recoverVideoNodeArchive = async (nodeId: string, shotNumber = 1, pendingId?: string) => {
-    const node = nodes.find((item) => item.id === nodeId && item.data.kind === 'video')
+    const node = canvasGraphRef.current.nodes.find((item) => item.id === nodeId && item.data.kind === 'video')
     if (!node) return
     if (generationTaskControllersRef.current.has(nodeId)) return
     if(node.data.upscaleTask){await runUpscale(nodeId,node.data.upscaleTask.modelKey,String(node.data.upscaleTask.body.resolution) as '720p'|'1080p'|'4k',nodeId);return}
@@ -15881,14 +15891,15 @@ function App() {
       if (!canvas || canvas.projectId !== graph.projectId || activeCanvasIdRef.current !== graph.canvasId || activeProjectIdRef.current !== graph.projectId) throw new Error('请先在网页打开要修改的画布')
       const current = { ...graph, nodes: canvasGraphRef.current.nodes as McpNode[], edges: canvasGraphRef.current.edges }
       if (mcpRevision(current) !== expectedRevision) throw new Error('画布已变化，请重新读取后再修改')
-      const nextNodes = graph.nodes as CanvasNode[], nextEdges = graph.edges as Edge[]
+      const liveNodes = new Map(canvasGraphRef.current.nodes.map(node => [node.id, node]))
+      const nextNodes = graph.nodes.map(node => presentMcpNode(node, liveNodes.get(node.id) as McpNode | undefined, historyMediaObjectUrlsRef.current)) as CanvasNode[], nextEdges = graph.edges as Edge[]
       canvasGraphRef.current = { nodes: nextNodes, edges: nextEdges }
       flushSync(() => { setNodes(nextNodes); setEdges(nextEdges) })
       await saveWorkspaceCanvas({ ...canvas, nodes: nextNodes, edges: nextEdges })
     },
     listCanvases: async projectId => (await listWorkspaceCanvases(projectId)).map(canvas => ({ id: canvas.id, name: canvas.name })),
     models: () => apiSettings.connections.filter(isConnectionUsable).flatMap(connection => connection.models.filter(model => model.enabled).map(model => ({ connection_id: connection.id, model_id: model.id, name: model.name, provider: connection.name, capability: model.capability, price: model.metadata?.price }))),
-    isBusy: nodeId => ['','image:','text:'].some(prefix => generationTaskControllersRef.current.has(prefix + nodeId)) || canvasGraphRef.current.nodes.some(board => board.data.storyboard?.shots.some(shot => shot.nodeId === nodeId && shot.locked)),
+    isBusy: nodeId => ['','image:','text:','video-recover:'].some(prefix => generationTaskControllersRef.current.has(prefix + nodeId)) || canvasGraphRef.current.nodes.some(board => board.data.storyboard?.shots.some(shot => shot.nodeId === nodeId && shot.locked)),
     generate: async (nodeId, canvasId) => {
       if (activeCanvasIdRef.current !== canvasId) throw new Error('请先在网页打开要生成的画布')
       const node = canvasGraphRef.current.nodes.find(node => node.id === nodeId)
@@ -15905,9 +15916,21 @@ function App() {
     },
     cancel: (nodeId, canvasId) => {
       if (activeCanvasIdRef.current !== canvasId) throw new Error('请先切回任务所在画布再停止')
-      for (const prefix of ['','image:','text:']) generationTaskControllersRef.current.get(prefix + nodeId)?.abort()
+      for (const prefix of ['','image:','text:','video-recover:']) generationTaskControllersRef.current.get(prefix + nodeId)?.abort()
     },
-    readMedia: async node => {
+    readMedia: async (node, canvasId) => {
+      if (node.data.kind === 'video' && Array.isArray(node.data.pendingVideoResults) && node.data.pendingVideoResults.length) {
+        if (node.data.upscaleTask) throw new Error('请从视频超分节点取回原任务；导出素材不会启动或重试超分生成')
+        if (activeCanvasIdRef.current !== canvasId || !canvasGraphRef.current.nodes.some(item => item.id === node.id)) throw new Error('请先打开原任务所在画布再取回视频')
+        if (generationTaskControllersRef.current.has(`video-recover:${node.id}`)) throw new Error('原视频正在取回，请稍后查询；无需重新生成')
+        // Recover a saved receipt; never submit a generation while exporting media.
+        const pendingId = (node.data.pendingVideoResults[0] as { id: string }).id
+        await recoverVideoNodeArchive(node.id, 1, pendingId)
+        const recovered = canvasGraphRef.current.nodes.find(item => item.id === node.id)
+        if (recovered?.data.pendingVideoResults?.some(item => item.id === pendingId)) throw new Error(recovered.data.generationError || '原视频暂未取回，任务仍保留；请稍后继续取回，无需重新生成')
+        if (!recovered?.data.videoMediaId) throw new Error('原视频尚未完成本地保存，请稍后继续取回')
+        node = recovered as McpNode
+      }
       const data = node.data as CanvasNode['data'], mediaId = data.imageMediaId || data.videoMediaId || data.audio?.mediaId
       const stored = mediaId ? await loadHistoryMedia(mediaId) : undefined
       if (stored) return { blob: stored.blob, name: stored.fileName }
@@ -17941,6 +17964,7 @@ function App() {
         />
 
         <div className="top-right-chrome">
+          <McpConnectionIndicator connection={mcpConnection} projectId={activeProjectId} onOpen={() => { openApiSettings(); setApiSettingsView('mcp') }}/>
           <div className="floating-chrome top-right-cluster">
             <div className="performance-monitor-control">
               <button type="button" className={`performance-monitor-chip ${performanceModeActive ? 'is-active' : ''}`} aria-label="性能监控" title="性能监控" aria-expanded={performanceMonitorOpen} aria-controls="performance-monitor-panel" onClick={() => setPerformanceMonitorOpen((open) => !open)}>
@@ -21014,6 +21038,7 @@ function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      {mcpConnection.authorizationOpen && mcpConnection.ticket && <McpAuthorizationDialog connection={mcpConnection} projectId={activeProjectId} projectName={projectName}/>}
       {textModelRecoveries[0] && <TextModelRecoveryDialog key={textModelRecoveries[0].id} recovery={textModelRecoveries[0]} />}
       {!textModelRecoveries.length && generationFailures[0]?.error && <GenerationFailureDialog key={generationFailures[0].id} failure={{ ...generationFailures[0], error: generationFailures[0].error }}
         onClose={() => setGenerationFailures(current => current.slice(1))}

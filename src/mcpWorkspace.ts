@@ -1,4 +1,4 @@
-export type McpNode = { id: string; type?: string; position: { x: number; y: number }; data: Record<string, unknown> }
+export type McpNode = { id: string; type?: string; position: { x: number; y: number }; style?: Record<string, unknown>; data: Record<string, unknown> }
 export type McpEdge = { id: string; source: string; target: string; type?: string; data?: Record<string, unknown> }
 export type McpGraph = { projectId: string; canvasId: string; name: string; nodes: McpNode[]; edges: McpEdge[] }
 export type McpModel = { connection_id: string; model_id: string; name: string; provider: string; capability: string; price?: unknown }
@@ -13,13 +13,47 @@ export type McpWorkspace = {
   generate: (nodeId: string, canvasId: string) => Promise<void>
   cancel: (nodeId: string, canvasId: string) => void
   isBusy: (nodeId: string) => boolean
-  readMedia: (node: McpNode) => Promise<{ blob: Blob; name: string }>
+  readMedia: (node: McpNode, canvasId: string) => Promise<{ blob: Blob; name: string }>
   saveMedia: (blob: Blob, name: string) => Promise<string>
   storage: Pick<Storage, 'getItem' | 'setItem'>
   activity: (message: string) => void
 }
 const STORE = 'disylab.mcp.operations.v1'
 const valueString = (value: unknown) => typeof value === 'string' ? value : ''
+/** Fill absent geometry, and restore only display URLs belonging to the same saved media. */
+export function presentMcpNode(node: McpNode, live?: McpNode, urls?: ReadonlyMap<string, string>): McpNode {
+  const kind = node.data.kind
+  let next = node
+  if (['text', 'image', 'upload', 'video', 'audio'].includes(String(kind)) && !(Number(node.style?.width) > 0 && Number(node.style?.height) > 0)) {
+    const video = kind === 'video' || kind === 'audio'
+    const parts = valueString(video ? node.data.videoAspectRatio : node.data.imageAspectRatio).split(':').map(Number)
+    const ratio = parts.length === 2 && parts.every(n => Number.isFinite(n) && n > 0) ? parts[0] / parts[1] : video ? 16 / 9 : 1
+    let width = Math.sqrt((video ? 384 * 216 : 260 * 260) * ratio), height = width / ratio
+    const scale = Math.min(width, height) < (video ? 216 : 180) ? (video ? 216 : 180) / Math.min(width, height) : 1
+    width *= scale; height *= scale
+    const clamp = Math.min(1, (video ? 480 : 420) / Math.max(width, height))
+    const defaults = kind === 'text' ? { width: 275, height: 126 } : { width: Math.round(width * clamp), height: Math.round(height * clamp) }
+    next = { ...node, style: { ...node.style, width: Number(node.style?.width) > 0 ? node.style!.width : defaults.width, height: Number(node.style?.height) > 0 ? node.style!.height : defaults.height } }
+  }
+  const data = { ...next.data }
+  let changed = false
+  for (const [mediaKey, urlKey] of [['imageMediaId', 'imageUrl'], ['videoMediaId', 'videoUrl'], ['referenceImageMediaId', 'referenceImageUrl'], ['videoReferenceImageMediaId', 'videoReferenceImageUrl'], ['videoFirstFrameMediaId', 'videoFirstFrameUrl'], ['videoLastFrameMediaId', 'videoLastFrameUrl']]) {
+    const mediaId = valueString(data[mediaKey])
+    const url = mediaId && (urls?.get(mediaId) || (live?.data[mediaKey] === mediaId ? live.data[urlKey] : undefined))
+    if (url && url !== data[urlKey]) { data[urlKey] = url; changed = true }
+  }
+  for (const key of ['referenceImages', 'imageVariants']) {
+    if (!Array.isArray(data[key])) continue
+    data[key] = (data[key] as Record<string, unknown>[]).map(item => {
+      const mediaId = valueString(item.mediaId)
+      const previous = Array.isArray(live?.data[key]) ? (live.data[key] as Record<string, unknown>[]).find(row => row.mediaId === mediaId) : undefined
+      const url = mediaId && (urls?.get(mediaId) || previous?.url)
+      if (!url || url === item.url) return item
+      changed = true; return { ...item, url }
+    })
+  }
+  return changed ? { ...next, data } : next
+}
 function fail(message: string): never { throw new Error(message) }
 const requiredId = (value: unknown) => typeof value === 'string' && /^[\w.:-]{1,160}$/.test(value) ? value : fail('编号格式无效')
 const safeError = (message: unknown) => valueString(message).replace(/\bsk-[\w-]{12,}/g, '[密钥已隐藏]').replace(/Bearer\s+\S+/gi, 'Bearer [隐藏]').slice(0, 1200)
@@ -27,7 +61,7 @@ const outputFingerprint = (node: McpNode) => JSON.stringify([node.data.imageMedi
 export function mcpPublicNode(node: McpNode, full = false) {
   const data = node.data, body = valueString(data.body), audio = data.audio as Record<string, unknown> | undefined
   const prompt = valueString(data.promptText) || body
-  return { id: node.id, kind: data.kind, title: valueString(data.title), body: full ? body : body.slice(0, 16000), prompt: full ? prompt : prompt.slice(0, 16000), body_truncated: !full && (body.length > 16000 || prompt.length > 16000), position: node.position, status: valueString(data.status), has_asset: !!(data.imageMediaId || data.imageUrl || data.videoMediaId || data.videoUrl || audio?.mediaId),
+  return { id: node.id, kind: data.kind, title: valueString(data.title), body: full ? body : body.slice(0, 16000), prompt: full ? prompt : prompt.slice(0, 16000), body_truncated: !full && (body.length > 16000 || prompt.length > 16000), position: node.position, size: { width: node.style?.width, height: node.style?.height }, status: valueString(data.status), has_asset: !!(data.imageMediaId || data.imageUrl || data.videoMediaId || data.videoUrl || audio?.mediaId),
     parameters: { connection_id: data.imageModelConnectionId ?? data.videoModelConnectionId, model_id: data.imageModelId ?? data.videoModelId, audio_model_key: audio?.modelKey, aspect_ratio: data.imageAspectRatio ?? data.videoAspectRatio, resolution: data.imageResolution ?? data.videoResolution, seconds: data.videoDuration, count: data.imageGenerationCount ?? data.videoGenerateCount, mode: data.videoGenerationMethod },
   }
 }
@@ -37,6 +71,7 @@ export function mcpRevision(graph: McpGraph) {
   // paid task on a different node. Ignore only regenerated local display URLs.
   const source = JSON.stringify({ nodes: graph.nodes.map(node => ({ id: node.id, type: node.type, position: node.position, style: (node as McpNode & { style?: unknown }).style, parentId: (node as McpNode & { parentId?: string }).parentId, data: node.data })), edges: graph.edges }, function(this: Record<string, unknown>, key: string, value: unknown) {
     if (key === 'imageUrl' && this.imageMediaId || key === 'videoUrl' && this.videoMediaId || key === 'url' && this.mediaId) return undefined
+    if (key === 'referenceImageUrl' && this.referenceImageMediaId || key === 'videoReferenceImageUrl' && this.videoReferenceImageMediaId || key === 'videoFirstFrameUrl' && this.videoFirstFrameMediaId || key === 'videoLastFrameUrl' && this.videoLastFrameMediaId) return undefined
     return value
   })
   let a = 2166136261, b = 5381
@@ -113,7 +148,7 @@ export function createMcpWorkspace(getWorkspace: () => McpWorkspace, grant: McpG
     if (patch.seconds !== undefined) { if (kind !== 'video' || !Number.isInteger(patch.seconds) || Number(patch.seconds) < 1 || Number(patch.seconds) > 120) fail('视频时长须为 1–120 秒整数'); data.videoDuration = patch.seconds }
     if (patch.count !== undefined) { if (!['image','video'].includes(kind) || !Number.isInteger(patch.count) || Number(patch.count) < 1 || Number(patch.count) > 4) fail('生成数量须为 1–4'); data[kind === 'image' ? 'imageGenerationCount' : 'videoGenerateCount'] = patch.count }
     if (patch.mode !== undefined) { if (kind !== 'video' || !['text','image','frames','reference','omni','edit'].includes(valueString(patch.mode))) fail('视频模式无效'); data.videoGenerationMethod = patch.mode }
-    return { ...node, data }
+    return presentMcpNode({ ...node, data })
   }
   let mutation = Promise.resolve<unknown>(undefined)
   const dispatch = async ({ command, args, projectId, expiresAt }: McpCommand): Promise<unknown> => {
@@ -188,10 +223,11 @@ export function createMcpWorkspace(getWorkspace: () => McpWorkspace, grant: McpG
       const graph = await graphFor(task.canvasId), node = nodeFor(graph, task.nodeId)
       if (command === 'cancel_task' && task.state === 'running') { workspace.cancel(node.id, task.canvasId); task.state = 'stopped'; persist(); workspace.activity('Codex 已停止本地等待，厂商已受理的任务可能继续执行') }
       if (task.state === 'running' && !running.has(taskId) && !workspace.isBusy(node.id)) { task.state = outputFingerprint(node) !== record.fingerprint ? 'completed' : 'interrupted'; persist() }
-      return { task_id: task.task_id, state: task.state, error: task.error, node: mcpPublicNode(node, true), provider_task_id: node.data.videoTaskId ?? node.data.imageTaskId, progress: node.data.videoProgress ?? (node.data.audio as Record<string, unknown> | undefined)?.progress, ...(command === 'cancel_task' ? { provider_cancelled: false } : {}) }
+      const pendingVideos = node.data.pendingVideoResults as { taskId?: string }[] | undefined
+      return { task_id: task.task_id, state: task.state, error: task.error, node: mcpPublicNode(node, true), provider_task_id: node.data.videoTaskId ?? pendingVideos?.[0]?.taskId ?? node.data.imageTaskId, recoverable_archive: !!pendingVideos?.length, progress: node.data.videoProgress ?? (node.data.audio as Record<string, unknown> | undefined)?.progress, ...(command === 'cancel_task' ? { provider_cancelled: false } : {}) }
     }
     if (command === 'get_asset') {
-      const node = nodeFor(await graphFor(args.canvas_id), args.node_id), { blob, name } = await workspace.readMedia(node)
+      const graph = await graphFor(args.canvas_id), node = nodeFor(graph, args.node_id), { blob, name } = await workspace.readMedia(node, graph.canvasId)
       if (!blob.size || blob.size > 64 * 1024 ** 2) fail('本次素材取回支持 0–64 MB 的文件，请在网页下载更大的文件')
       workspace.activity(`Codex 已取回素材：${name}`)
       return { data: await blobBase64(blob), mimeType: blob.type, name }
@@ -208,7 +244,7 @@ export function createMcpWorkspace(getWorkspace: () => McpWorkspace, grant: McpG
       if (graph.nodes.some(node => node.id === id)) fail('导入节点编号已存在，请先读取画布确认原结果')
       const node: McpNode = { id, type: 'disy', position: { x: graph.nodes.length ? graph.nodes.at(-1)!.position.x + 340 : 0, y: graph.nodes.at(-1)?.position.y ?? 0 }, data: { kind, title: valueString(args.title || args.name).slice(0, 200), body: '', status: '已上传', fileName: valueString(args.name), ...(kind === 'upload' ? { imageMediaId: mediaId, imageSource: 'local-upload' } : kind === 'video' ? { videoMediaId: mediaId, videoSource: 'local-upload' } : { audio: { mediaId, fileName: valueString(args.name) } }) } }
       // Read again after saving the blob; never overwrite edits made during I/O.
-      const current = await graphFor(args.canvas_id), next = { ...current, nodes: [...current.nodes, node] }
+      const current = await graphFor(args.canvas_id), next = { ...current, nodes: [...current.nodes, presentMcpNode(node)] }
       assertActive(); await workspace.commitGraph(next, mcpRevision(current))
       const result = { node_id: id, media_id: mediaId, canvas_id: current.canvasId, revision: mcpRevision(next) }
       records.set(key, { result }); persist(); workspace.activity(`Codex 已导入素材：${valueString(args.name)}`)

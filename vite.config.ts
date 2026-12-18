@@ -321,6 +321,11 @@ const apiYiMediaRelayPlugin: Plugin = {
             const value = Array.isArray(authorization) ? authorization[0] : authorization
             if (value?.startsWith('Bearer ')) relayHeaders.set('Authorization', value)
           }
+          if (/^v\d+-dreamnia\.jimeng\.com$/i.test(targetUrl.hostname)) {
+            relayHeaders.set('Referer', 'https://jimeng.jianying.com/')
+            relayHeaders.set('Origin', 'https://jimeng.jianying.com')
+            relayHeaders.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36')
+          }
           const currentUpstream = await readMediaWithFallback(
             signal => fetch(targetUrl, { headers: relayHeaders, redirect: 'manual', signal }).then(async (result) => ({
                 status: result.status,
