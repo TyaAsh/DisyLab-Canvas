@@ -5,6 +5,29 @@ import { onRequest as hfsyRelay } from './hfsy/[[path]].js'
 import { onRequest as providerRelay } from './provider/[[path]].js'
 import { onRequest as referenceUploadRelay } from './hfsy-reference-relay.js'
 
+test('Jimeng downloads validate the CDN family and use its referrer without leaking HFSY credentials across redirects', async t => {
+  const source = 'https://v3-dreamnia.jimeng.com/video/result.mp4?signature=keep%2Bthis%3D'
+  assert.equal(mediaHostAllowed(new URL(source)), true)
+  for (const url of ['http://v3-dreamnia.jimeng.com/v', 'https://v3-dreamnia.jimeng.com.attacker.test/v', 'https://other.jimeng.com/v', 'https://key@v3-dreamnia.jimeng.com/v', 'https://v3-dreamnia.jimeng.com:8443/v']) assert.equal(mediaHostAllowed(new URL(url)), false, url)
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls++
+    if (calls === 1) {
+      assert.equal(init.headers.get('authorization'), 'Bearer test-only')
+      return new Response(null, { status: 302, headers: { location: source } })
+    }
+    assert.equal(String(url), source)
+    assert.equal(init.headers.get('referer'), 'https://jimeng.jianying.com/')
+    assert.equal(init.headers.get('origin'), 'https://jimeng.jianying.com')
+    for (const name of ['authorization', 'cookie', 'x-disylab-media-authorization']) assert.equal(init.headers.get(name), null)
+    return new Response('video', { headers: { 'content-type': 'video/mp4' } })
+  })
+  const response = await mediaRelay({ request: new Request('https://app.test/apiyi/media?url=https%3A%2F%2Fcdn.aixinai.net%2Fresult.mp4', { headers: { 'x-disylab-media-authorization': 'Bearer test-only', cookie: 'private=test' } }) })
+  assert.equal(response.status, 200)
+  assert.equal(await response.text(), 'video')
+  assert.equal(calls, 2)
+})
+
 test('local reference uploads preserve bytes and scoped authentication at the fixed hosting service', async t => {
  const png=Buffer.from('89504e470d0a1a0a','hex')
  t.mock.method(globalThis,'fetch',async(url,init)=>{

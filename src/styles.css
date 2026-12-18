@@ -974,7 +974,9 @@ button { border: 0; cursor: pointer; }
   left: 12px;
   bottom: 12px;
   width: min(248px, calc(100% - 24px));
-  min-width: 132px;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
   display: grid;
   gap: 7px;
   padding: 9px 10px;

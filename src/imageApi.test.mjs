@@ -626,6 +626,10 @@ test('desktop media keeps HFSY authorization scoped to its known CDN hosts', () 
   const unknown = resolveDesktopProviderRequest('/apiyi/media?url=https%3A%2F%2Fexample.test%2Ffile.mp4', { headers })
   assert.equal(unknown.init.headers.get('authorization'), null)
   assert.equal(unknown.init.headers.get('x-disylab-media-authorization'), null)
+  const jimeng = resolveDesktopProviderRequest('/apiyi/media?url=' + encodeURIComponent('https://v3-dreamnia.jimeng.com/video.mp4'), { headers: { ...headers, Authorization: 'Bearer private', Cookie: 'private=test' } })
+  assert.equal(jimeng.init.headers.get('referer'), 'https://jimeng.jianying.com/')
+  assert.equal(jimeng.init.headers.get('origin'), 'https://jimeng.jianying.com')
+  for (const name of ['authorization', 'cookie', 'x-disylab-media-authorization']) assert.equal(jimeng.init.headers.get(name), null)
 })
 
 test('prompt output detection separates requested formats from reference and negated formats', () => {
