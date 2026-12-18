@@ -115,7 +115,7 @@ npm run dev
 
 ## 部署与检查
 
-通过 Codex 操作网页画布：在源码目录运行 `npm run mcp:install`，在 Codex 新建对话后发送“连接 DisyLab”，打开返回链接并授权项目。支持读取、修改、生成和素材双向传输，连接期间须保持网页打开。详见 [DisyLab MCP 使用说明](docs/disylab-mcp.md)。
+网页入口在 **设置 → MCP 连接**，支持 Codex、WorkBuddy 和其他本地 STDIO MCP 客户端。在源码目录运行 `npm run mcp:install` 配置 Codex，或运行 `npm run mcp:install:workbuddy` 配置 WorkBuddy。然后在客户端新建对话发送“连接 DisyLab”，打开返回链接并授权项目。支持读取、修改、生成和素材双向传输，连接期间须保持网页打开。详见 [DisyLab MCP 使用说明](docs/disylab-mcp.md)。
 
 在线应用：[disylab.pages.dev](https://disylab.pages.dev/)；[项目介绍页](https://tyaash.github.io/DisyLab-Canvas/)与在线应用分开发布。
 

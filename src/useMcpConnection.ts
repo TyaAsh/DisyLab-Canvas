@@ -36,7 +36,7 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
     const adapter = createMcpWorkspace(() => ({ ...source.current, activity: message => { source.current.activity(message); setActivities(current => [message, ...current].slice(0, 8)) } }), { ...session, isActive: () => !controller.signal.aborted })
     const request = async (path: string, body?: unknown) => {
       const response = await fetch(`http://127.0.0.1:${session.port}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${session.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) })
-      if (response.status === 401) { sessionStorage.removeItem(SESSION_KEY); setSession(null); throw new Error('连接已失效，请在 Codex 中重新获取连接链接') }
+      if (response.status === 401) { sessionStorage.removeItem(SESSION_KEY); setSession(null); throw new Error('连接已失效，请在 MCP 客户端中重新获取连接链接') }
       if (!response.ok) throw new Error(`连接请求失败（${response.status}）`)
       return response.json()
     }
@@ -54,12 +54,12 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
             catch (error) { reply = { id: command.id, error: error instanceof Error ? error.message : '网页操作失败' } }
             // Retrying a reply never executes the original operation again.
             for (let attempt = 0; attempt < 3 && !controller.signal.aborted; attempt++) {
-              try { await request('/reply', reply); break } catch { if (attempt === 2) throw new Error('结果回传中断，可在 Codex 查询原操作'); await pause(500) }
+              try { await request('/reply', reply); break } catch { if (attempt === 2) throw new Error('结果回传中断，可在 MCP 客户端查询原操作'); await pause(500) }
             }
           }
         } catch (error) {
           if (controller.signal.aborted) break
-          setStatus('等待重连'); setError(error instanceof Error && !/fetch/i.test(error.message) ? error.message : '无法连接 Codex。请确认 MCP 服务正在运行，并允许浏览器访问本机连接服务。')
+          setStatus('等待重连'); setError(error instanceof Error && !/fetch/i.test(error.message) ? error.message : '无法连接 MCP 客户端。请确认 MCP 服务正在运行，并允许浏览器访问本机连接服务。')
           await pause(Math.min(5000, 500 * 2 ** Math.min(failures++, 4)))
         }
       }
@@ -77,7 +77,7 @@ export function useMcpConnection(workspace: McpWorkspace, project: { id: string;
       const connected = { ...data, port: ticket.port, projectName: project.name }
       if (!sessionValid(connected)) throw new Error('MCP 服务返回的连接信息无效')
       active.current?.abort(); sessionStorage.setItem(SESSION_KEY, JSON.stringify(connected)); setSession(connected); setTicket(undefined)
-    } catch (error) { setError(error instanceof Error && !/fetch/i.test(error.message) ? error.message : '无法连接本机 MCP 服务。请在 Codex 获取新链接，并允许浏览器访问本机。') }
+    } catch (error) { setError(error instanceof Error && !/fetch/i.test(error.message) ? error.message : '无法连接本机 MCP 服务。请在 MCP 客户端获取新链接，并允许浏览器访问本机。') }
     finally { setBusy(false) }
   }
   const disconnect = () => {
