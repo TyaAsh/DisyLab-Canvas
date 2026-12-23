@@ -10,7 +10,7 @@ const logos = [
   { pattern: /grok|xai/i, label: 'xAI', file: 'grok.png' },
   { pattern: /glm|智谱/i, label: '智谱', file: 'glm.svg' },
   { pattern: /kimi|moonshot/i, label: 'Kimi', file: 'kimi.png' },
-  { pattern: /seedance|seedream|seed[-\s]?audio|^sd-2/i, label: 'ByteDance Seed', file: 'bytedance-seed.ico' },
+  { pattern: /seedance|seedream|seed[-\s]?(?:audio|tts)|^sd-2/i, label: 'ByteDance Seed', file: 'bytedance-seed.ico' },
   { pattern: /kling|可灵/i, label: 'Kling AI', file: 'kling-ai.png' },
   { pattern: /happywan/i, label: '阿里云', file: 'alibaba-cloud.png' },
   { pattern: /(?:^|\s)wan(?:\s|[-\d])|通义万相/i, label: 'Wan', file: 'wan.ico' },

@@ -9,6 +9,38 @@ const source=ts.transpileModule(await readFile(new URL('./mediaTaskApi.ts',impor
 const {runMediaTask,seedAudioIssue,upscaleInputIssue}=await import(data(source.replace("'./imageApi'",JSON.stringify(fake)).replace("'./providerTransport'",JSON.stringify(transport))))
 const settings={baseUrl:'https://fixture/v1',apiKey:'fixture-only',model:'seed-audio-1.5'}
 const original=()=>({kind:'audio',protocol:'seed',modelKey:'connection::seed-audio-1.5',baseUrl:settings.baseUrl,idempotencyKey:'same-business-request',body:{model:'seed-audio-1.5',prompt:'自然朗读'}})
+
+test('Seed TTS uses async generation, keeps string voice IDs and resumes without repaying',async t=>{
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old});const calls=[]
+ globalThis.fetch=async(url,options={})=>{calls.push({url,...options});return url.endsWith('.mp3')?new Response('audio',{headers:{'content-type':'audio/mpeg'}}):Response.json({id:'tts-original',status:'completed',url:'https://fixture/tts.mp3'})}
+ const task={...original(),protocol:'seed-tts',body:{model:'seed-tts-3',prompt:'你好，😊！',voice_id:'7595874500562915867'}}
+ const first=await runMediaTask({...settings,model:'seed-tts-3'},task,new AbortController().signal,async()=>{},()=>{})
+ assert.equal(calls[0].url,'https://fixture/v1/audio/generations')
+ assert.deepEqual(JSON.parse(calls[0].body),task.body)
+ assert.equal(calls.find(c=>c.url.endsWith('.mp3')).headers,undefined)
+ await runMediaTask(settings,{...first.task,sourceUrl:undefined},new AbortController().signal,async()=>{},()=>{})
+ assert.equal(calls.filter(c=>c.method==='POST').length,1)
+ assert.ok(calls.some(c=>c.url.endsWith('/audio/generations/tts-original')))
+ await runMediaTask(settings,{...task,submitted:true},new AbortController().signal,async()=>{},()=>{})
+ assert.equal(calls.filter(c=>c.method==='POST').at(-1).headers['Idempotency-Key'],task.idempotencyKey)
+})
+
+test('Seed TTS validates Unicode limits and bills thousand-character blocks',async()=>{
+ const voices=JSON.parse(await readFile(new URL('./seedTtsVoices.json',import.meta.url),'utf8'))
+ const text=ts.transpileModule(await readFile(new URL('./seedTts.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
+ const helpers=await import(data(text.replace(/import voices from ['"]\.\/seedTtsVoices.json['"];?/,`const voices=${JSON.stringify(voices)};`)))
+ assert.equal(voices.length,143);assert.equal(new Set(voices.map(v=>v.id)).size,143)
+ assert.ok(voices.every(v=>typeof v.id==='string'&&/^\d+$/.test(v.id)))
+ assert.equal(helpers.seedTtsCharacters('😊 \n'),3)
+ assert.equal(helpers.seedTtsUnits('字'.repeat(1000)),1)
+ assert.equal(helpers.seedTtsUnits('字'.repeat(1001)),2)
+ assert.equal(helpers.seedTtsUnits('字',1500),2)
+ assert.equal(helpers.seedTtsBody('😊'.repeat(10000),'7595874500562915867').voice_id,'7595874500562915867')
+ assert.throws(()=>helpers.seedTtsBody('😊'.repeat(10001),'voice'),/10,000/)
+ assert.throws(()=>helpers.seedTtsBody(' \n','voice'),/原文/)
+ assert.throws(()=>helpers.seedTtsBody('a\u0000','voice'),/空字符/)
+ assert.throws(()=>helpers.seedTtsBody('你好',''),/音色/)
+})
 test('Seed Audio uses the documented singular audio endpoint and reopens the same task without another POST',async t=>{
  const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old});const calls=[],saved=[]
  globalThis.fetch=async(url,options={})=>{calls.push({url,...options});return url.endsWith('.wav')?new Response(new Uint8Array([82,73,70,70]),{headers:{'content-type':'audio/wav'}}):Response.json({id:'original-id',status:'completed',url:'https://fixture/result.wav'})}

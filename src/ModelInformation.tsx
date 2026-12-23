@@ -28,6 +28,7 @@ export function modelIntroduction(model: Model) {
 
 export function modelPriceLabel(model: Model) {
   const price = model.metadata?.price
+  if(model.id==='seed-tts-3'&&price)return `¥${price.amount} / 千字符 · 向上取整`
   return price ? `¥${price.amount.toLocaleString('zh-CN', { maximumFractionDigits:6 })} / ${price.unit === 'second' ? '秒' : model.capability==='video'?'条':'次'}` : ''
 }
 
@@ -43,6 +44,7 @@ function modelCapabilityFacts(baseUrl: string, model: Model) {
 }
 
 export function modelKeyFacts(baseUrl: string, model: Model) {
+  if(resolveProviderLabel(baseUrl)==='HFSY'&&model.id==='seed-tts-3')return '文字配音 · 143 种音色 · ¥0.04 起/千字符'
   const facts = modelCapabilityFacts(baseUrl, model)
   if (model.capability !== 'image' && model.capability !== 'video') return facts
   const metadata = model.metadata?.price ? model.metadata : resolveProviderLabel(baseUrl) === 'HFSY' ? hfsyCatalogMetadata(model.id) : model.metadata
@@ -76,6 +78,7 @@ export function ModelInformation({ model, baseUrl }: { model: Model; baseUrl: st
     ['输出', image?.outputs.join(' / ')],
   ]
   if(model.capability==='audio'&&/seed-audio/.test(model.id))facts.push(['图片参考','最多 1 张 · 单独使用\n每张 ≤ 10 MB'],['视频参考','最多 1 段 · MP4 / MOV\n4–360 秒 · 每段 ≤ 200 MB'],['音频参考','最多 6 段 · MP3 / WAV\n每段 2–30 秒 · 每段 ≤ 15 MB'])
+  if(model.id==='seed-tts-3')facts.push(['音色','143 种文档音色，或填写账号可用的音色 ID'],['输入','仅朗读原文与音色 ID，不接收参考素材'],['计费','每千字符向上取整；标点、空格、换行均计入，账号最低计费量另计'])
   return <div className="model-information-control" onClick={event => event.stopPropagation()}>
     <button ref={anchorRef} type="button" className="model-information-trigger" aria-label={`查看 ${model.name} 的模型说明`} title="查看规格与说明" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}><Info size={14} aria-hidden="true" /></button>
     {open && <div id={panelId} ref={panelRef} popover="manual" role="dialog" tabIndex={-1} aria-label={`${model.name} 模型说明`} className="anchored-popover model-information-panel" data-width="340" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); anchorRef.current?.focus() } }}>

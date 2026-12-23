@@ -99,9 +99,14 @@ test('image families merge only resolution routes and preserve same-account rout
  for(const f of families.HFSY_IMAGE_FAMILIES){const rows=f.variants.map(v=>({connection:connection(),model:{...model(v.id),capability:'image'}}));assert.equal(families.groupHfsyImageChoices(rows).length,1);assert.equal(families.groupHfsyImageChoices(rows)[0].model.name,f.name);for(const v of f.variants)for(const r of v.resolutions){assert.equal(families.resolveHfsyImageChoice(rows,rows[0],r)?.model.id,v.id)}assert.equal(families.resolveHfsyImageChoice(rows,rows[0],'invalid'),undefined);assert.equal(families.resolveHfsyImageChoice(rows.slice(0,1),rows[0],f.variants.at(-1).resolutions[0]),undefined)}
  const native=choices(['seedream-5.5-1.5k','seedream-5.5-2k'],connection('other','https://example.com/v1'));assert.equal(families.groupHfsyImageChoices(native).length,2)
 })
-test('explicit HFSY utility defaults are scoped and never change other providers',()=>{const rows=[];assert.deepEqual(families.hfsyToolModels(base,rows).map(m=>m.id),['seed-audio-1.5','video-upscale']);assert.equal(families.hfsyToolModels('https://example.com/v1',rows),rows)})
+test('explicit HFSY utility defaults are scoped and never change other providers',()=>{const rows=[];assert.deepEqual(families.hfsyToolModels(base,rows).map(m=>m.id),['seed-audio-1.5','seed-tts-3','video-upscale']);assert.equal(families.hfsyToolModels('https://example.com/v1',rows),rows)})
 
 test('fixed billing keeps scope and duration-independent quotes across the approved fixed routes',()=>{
  const all=choices(HFSY_VIDEO_FAMILIES.flatMap(f=>f.variants.map(v=>v.id)))
  for(const id of ['sd-2.5-480-fixed','sd-2.5-480-fixed-nv','sd-2.6-flash-480-fixed','sd-2.6-flash-720-fixed']){const selected=all.find(c=>c.model.id===id),variant=hfsyVideoVariant(id).variant;assert.equal(variant.billing,'request');assert.equal(resolveHfsyVideoChoice(all,selected,variant.resolution,variant.scope).model.id,id);assert.equal(catalog.listedVideoCost(selected.model.metadata,4).label,catalog.listedVideoCost(selected.model.metadata,30).label);assert.equal(hfsyFamilyResolutions(all,selected).includes('1080p'),false)}
+})
+
+test('HFSY image node labels show the family name while preserving the real tier ID',()=>{
+ for(const family of families.HFSY_IMAGE_FAMILIES)for(const variant of family.variants)assert.equal(families.hfsyImageName(base,variant.id,variant.id),family.name)
+ assert.equal(families.hfsyImageName('https://example.com/v1','seedream-5.5-1.5k','Custom Seedream 1.5K'),'Custom Seedream 1.5K')
 })
