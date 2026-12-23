@@ -39,7 +39,7 @@ export function defaultMediaModelEnabled(model: { id: string; capability: ModelC
   if (model.capability === 'image') return /^(?:gpt-image-2|gpt-image-2\.6(?:-(?:flare|sunburst))?)$/.test(id)
     || /^(?:nano-banana|seedream)(?:-|$)/.test(id)
   if (model.capability === 'video') return id !== 'sd-2.5-1080-final' && (/^(?:sd-|happywan-|wan(?:[-.\d]|$))/.test(id) || id === 'video-upscale')
-  if (model.capability === 'audio') return id === 'seed-audio-1.5'
+  if (model.capability === 'audio') return id === 'seed-audio-1.5' || id === 'seed-tts-3'
   return false
 }
 
@@ -232,6 +232,7 @@ const HFSY_PUBLIC_METADATA: Record<string, ModelMetadata> = {
   "sd-2.6-flash-720": {"description":"sd-2.6-flash-720,  4-30,  10+5+5","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=sd-2.6-flash-720","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":0.12,"currency":"CNY","unit":"second"},"limits":{"images":10,"videos":5,"audios":5,"prompt":15000,"maxImageBytes":209715200,"ratios":["9:16","3:4","1:1","4:3","16:9","21:9"]}},
   "sd-2.6-flash-720-fixed": {"description":"Seedance-2.6-flash-fixed,一条2.6，特价flash  720P, 10图片+5视频+5音频，4s～30s。","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=sd-2.6-flash-720-fixed","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":2.6,"currency":"CNY","unit":"request"},"limits":{"images":10,"videos":5,"audios":5,"prompt":15000,"maxImageBytes":209715200,"ratios":["9:16","3:4","1:1","4:3","16:9","21:9"]}},
   "sd-2.6-flash-720-nv": {"description":"sd-2.6-flash-720-nv，4-30,10+0+5","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=sd-2.6-flash-720-nv","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":0.096,"currency":"CNY","unit":"second"}},
+  "seed-tts-3": {description:"文字配音 · 143 种音色 / 自填音色 ID · 最多 10,000 字符 · 每千字符向上取整计费",sourceUrl:"https://www.hfsyapi.cn/docs/api?model=seed-tts-3",limits:{prompt:10000},price:{amount:0.04,currency:"CNY",unit:"request"}},
   "seed-audio-1.5": {"description":"seed-audio-1.5，即梦最先进的音频模型。支持 音频/视频 或者 1张图片参考","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=seed-audio-1.5","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":1.4,"currency":"CNY","unit":"request"}},
   "seedream-5.5-1.5k": {"description":"Seedream 5.5 支持1.5k 10张参考图，是字节跳动 Seed 团队 发布的旗舰多模态图像生成模型，面向商业设计、生产级视觉创作，主打设计可控性","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=seedream-5.5-1.5k","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":0.1,"currency":"CNY","unit":"request"},"limits":{"images":6,"prompt":5000,"maxImageBytes":26214400,"ratios":["1:1","9:16","16:9","4:3","3:4","21:9"],"resolutions":["1.5K"]}},
   "seedream-5.5-2k": {"description":"Seedream 5.5 支持2k 10张参考图，是字节跳动 Seed 团队 发布的旗舰多模态图像生成模型，面向商业设计、生产级视觉创作，主打设计可控性","sourceUrl":"https://www.hfsyapi.cn/pricing/model?name=seedream-5.5-2k","fetchedAt":"2026-12-21T00:00:00Z","price":{"amount":0.2,"currency":"CNY","unit":"request"},"limits":{"images":6,"prompt":5000,"maxImageBytes":26214400,"ratios":["1:1","9:16","16:9","4:3","3:4","21:9"],"resolutions":["2K"]}},

@@ -48,7 +48,8 @@ import { useMcpConnection } from './useMcpConnection'
 import { mcpRevision, presentMcpNode, type McpGraph, type McpNode } from './mcpWorkspace'
 import { videoTaskConsoleUrl } from './videoTaskWait'
 import { hfsyCatalogMetadata, inferModelCapability, isExcludedHfsyModel, listedImageCost, listedVideoCost } from './modelCatalog'
-import { hfsyImageSummary, hfsyToolModels, hfsyImageFamily, hfsyImageResolutions, resolveHfsyImageChoice, groupHfsyImageChoices, groupHfsyModelChoices, hfsyModelBrand, groupVideoModelChoices, hfsyFamilyChoices, hfsyFamilyResolutions, hfsyVideoFamily, hfsyVideoHasFrameFields, hfsyVideoName, hfsyVideoVariant, isHfsyVideoBase, manageHfsyVideoModels, resolveHfsyVideoChoice, type HfsyReferenceScope } from './hfsyVideoFamilies'
+import { seedTtsBody, seedTtsUnits } from './seedTts'
+import { hfsyImageName, hfsyImageSummary, hfsyToolModels, hfsyImageFamily, hfsyImageResolutions, resolveHfsyImageChoice, groupHfsyImageChoices, groupHfsyModelChoices, hfsyModelBrand, groupVideoModelChoices, hfsyFamilyChoices, hfsyFamilyResolutions, hfsyVideoFamily, hfsyVideoHasFrameFields, hfsyVideoName, hfsyVideoVariant, isHfsyVideoBase, manageHfsyVideoModels, resolveHfsyVideoChoice, type HfsyReferenceScope } from './hfsyVideoFamilies'
 import { CATALOG_SYNC_KEY, nextCatalogCheck, recommendCatalogModels, mergeProviderCatalog, pruneHfsyCachedModels, isRetiredProvider } from './providerCatalogSync'
 import { TextModelRecoveryDialog, type TextModelRecovery } from './TextModelRecoveryDialog'
 import { GenerationFailureDialog } from './GenerationFailureDialog'
@@ -10589,7 +10590,7 @@ function App() {
     try {
       const selected=enabledAudioModels.find(({connection,model})=>connection.id+'::'+model.id===(owner.data.audio?.modelKey||enabledAudioModels[0]?.connection.id+'::'+enabledAudioModels[0]?.model.id))
       const protocol=owner.data.audio?.protocol||selected?.model.audioProtocol||(selected&&!/seed-audio/.test(selected.model.id)?'speech':'seed')
-      if(protocol!=='seed')throw new Error('当前模型仅支持文字配音，不能添加参考素材；请切换支持参考的音频模型。')
+      if(protocol!=='seed'||selected?.model.id==='seed-tts-3')throw new Error('当前模型仅支持文字配音，不能添加参考素材；请切换支持参考的音频模型。')
       const classify=(file:File)=>isCanvasImageFile(file)?'image':file.type.startsWith('video/')||/\.(mp4|mov|webm)$/i.test(file.name)?'video':'audio'
       const connected=edges.filter(edge=>edge.target===nodeId&&edge.data?.referenceSelected!==false).flatMap(edge=>nodes.filter(node=>node.id===edge.source))
       const counts={image:connected.filter(n=>['image','upload'].includes(n.data.kind)).length,video:connected.filter(n=>n.data.kind==='video').length,audio:connected.filter(n=>n.data.kind==='audio').length}
@@ -10629,8 +10630,8 @@ function App() {
       if(!task){
         const selected=enabledAudioModels.find(({connection,model})=>`${connection.id}::${model.id}`===(audio.modelKey||`${enabledAudioModels[0]?.connection.id}::${enabledAudioModels[0]?.model.id}`))
         if(!selected)throw new Error('请先连接音频 API 并选择可用模型。')
-        const settings={...selected.connection,model:selected.model.id},protocol:AudioProtocol=audio.protocol||selected.model.audioProtocol||(/seed-audio/i.test(selected.model.id)?'seed':apiProviderForBase(selected.connection.baseUrl)?.id==='minimax'?'minimax':'speech')
-        if((protocol==='speech'||protocol==='minimax')&&audio.useCase&&audio.useCase!=='narration')throw new Error('当前接口用于文字配音。音乐、音效或音色设计请切换支持这些用途的音频模型，例如 Seed Audio。')
+        const settings={...selected.connection,model:selected.model.id},protocol:AudioProtocol=isHfsyVideoBase(selected.connection.baseUrl)&&selected.model.id==='seed-tts-3'?'seed-tts':audio.protocol||selected.model.audioProtocol||(/seed-audio/i.test(selected.model.id)?'seed':apiProviderForBase(selected.connection.baseUrl)?.id==='minimax'?'minimax':'speech')
+        if((protocol==='speech'||protocol==='minimax'||protocol==='seed-tts')&&audio.useCase&&audio.useCase!=='narration')throw new Error('当前接口用于文字配音。音乐、音效或音色设计请切换支持这些用途的音频模型，例如 Seed Audio。')
         if(protocol==='minimax'&&!audio.voice?.trim())throw new Error('请在音频参数中填写 MiniMax 控制台的 voice_id 后再生成。')
         const split=(value?:string)=>value?.split(/\r?\n/).map(url=>url.trim()).filter(Boolean)||[]
         const inputs={images:split(audio.imageLinks),videos:split(audio.videoLinks),audios:split(audio.audioLinks)}
@@ -10639,6 +10640,7 @@ function App() {
         const narration=[...upstream.filter(item=>item.data.kind==='text').map(item=>item.data.body),node.data.body].filter(Boolean).join('\n\n')
         let prompt=[direction,narration].join('\n\n')
         if(!prompt.trim())throw new Error('请先描述想生成的声音或填写朗读文本。')
+        if(protocol==='seed-tts'){seedTtsBody(narration,audio.voice||'');if(inputs.images.length||inputs.videos.length||inputs.audios.length||upstream.some(item=>!['text','group'].includes(item.data.kind)))throw new Error('Seed TTS 3 只接受朗读原文和音色 ID；请移除参考素材，或切换 Seed Audio 1.5。')}
         for(const item of upstream.filter(item=>item.data.kind!=='text'&&item.data.kind!=='group')){
           const kind=item.data.kind==='video'?'videos':item.data.kind==='audio'?'audios':'images'
           const id=kind==='videos'?item.data.videoMediaId:kind==='audios'?item.data.audio?.mediaId:item.data.imageMediaId
@@ -10659,7 +10661,7 @@ function App() {
           const count=inputs.images.length+inputs.videos.length+inputs.audios.length
           if(count&&!/@\d/.test(prompt))prompt+=`\n按顺序参考 ${Array.from({length:count},(_,i)=>'@'+(i+1)).join('、')}。参考类型顺序为图片、视频、音频。`
         }else if(inputs.images.length||inputs.videos.length||inputs.audios.length)throw new Error('当前语音协议只接受朗读文本；需要参考素材请切换 Seed Audio 任务接口。')
-        task={kind:'audio',modelKey:`${selected.connection.id}::${selected.model.id}`,baseUrl:settings.baseUrl,idempotencyKey:crypto.randomUUID(),protocol,body:protocol==='seed'?{model:selected.model.id,prompt,...Object.fromEntries(Object.entries(inputs).filter(([,urls])=>urls.length))}:protocol==='minimax'?{model:selected.model.id,text:narration,stream:false,output_format:'hex',voice_setting:{voice_id:audio.voice},audio_setting:{format:'mp3'}}:protocol==='speech'?{model:selected.model.id,input:narration,voice:audio.voice||'alloy',response_format:'mp3'}:{model:selected.model.id,prompt}}
+        task={kind:'audio',modelKey:`${selected.connection.id}::${selected.model.id}`,baseUrl:settings.baseUrl,idempotencyKey:crypto.randomUUID(),protocol,body:protocol==='seed-tts'?seedTtsBody(narration,audio.voice||''):protocol==='seed'?{model:selected.model.id,prompt,...Object.fromEntries(Object.entries(inputs).filter(([,urls])=>urls.length))}:protocol==='minimax'?{model:selected.model.id,text:narration,stream:false,output_format:'hex',voice_setting:{voice_id:audio.voice},audio_setting:{format:'mp3'}}:protocol==='speech'?{model:selected.model.id,input:narration,voice:audio.voice||'alloy',response_format:'mp3'}:{model:selected.model.id,prompt}}
         await patch({task,error:undefined},'正在生成音频')
       }
       const result=await runMediaTask(mediaTaskConnection(task),task,controller.signal,value=>patch({task:value,error:value.error}),value=>{void patch({progress:value},value===100?'正在保存音频':'正在生成音频')})
@@ -10853,6 +10855,9 @@ function App() {
   const activeImageRequest = resolveActiveImageRequest(activeImageInvocationText, activeImageOutputIntent.output)
   const displayedActiveNodeImageModel = configuredActiveNodeImageModel
     ?? (activeNodeImageModelId ? undefined : selectedImageModel)
+  const displayedActiveImageModelName = displayedActiveNodeImageModel
+    ? hfsyImageName(displayedActiveNodeImageModel.connection.baseUrl,displayedActiveNodeImageModel.model.id,formatImageModelName(activeGenerationNode?.data.imageModelName||displayedActiveNodeImageModel.model.name))
+    : formatImageModelName(activeGenerationNode?.data.imageModelName||'选择图像模型')
   const hasCatalogTextModels = apiSettings.connections.filter(isConnectionUsable).some((connection) => connection.models.some((model) => model.capability === 'text'))
   const hasCatalogImageModels = apiSettings.connections.filter(isConnectionUsable).some((connection) => connection.models.some((model) => model.capability === 'image'))
 
@@ -16254,13 +16259,14 @@ function App() {
       }
     : null)
 
-  const audioNodeActionsValue: React.ContextType<typeof AudioNodeActions> = {models:enabledAudioModels.map(({connection,model})=>({key:`${connection.id}::${model.id}`,name:model.name,provider:connection.name,model:model.id,badge:<ModelBrandBadge name={model.name}/>,information:<ModelInformation model={model} baseUrl={connection.baseUrl}/>,detail:modelKeyFacts(connection.baseUrl,model),defaultProtocol:model.audioProtocol||(apiProviderForBase(connection.baseUrl)?.id==='minimax'?'minimax':undefined)})),run:(id,fresh)=>{void runAudioNode(id,fresh)},cancel:id=>{generationTaskControllersRef.current.get(id)?.abort()},upload:(id,file)=>{void uploadAudioNode(id,file)},toVideo:id=>{void createVideoFromAudio(id)},settings:()=>openApiSettings()}
+  const audioNodeActionsValue: React.ContextType<typeof AudioNodeActions> = {models:enabledAudioModels.map(({connection,model})=>({key:`${connection.id}::${model.id}`,name:model.id==='seed-tts-3'?'Seed TTS 3':model.name,provider:connection.name,model:model.id,badge:<ModelBrandBadge name={model.name}/>,information:<ModelInformation model={model} baseUrl={connection.baseUrl}/>,detail:model.id==='seed-tts-3'?'文字配音 · 143 种音色 · ¥0.04 起/千字符':modelKeyFacts(connection.baseUrl,model),defaultProtocol:isHfsyVideoBase(connection.baseUrl)&&model.id==='seed-tts-3'?'seed-tts':model.audioProtocol||(apiProviderForBase(connection.baseUrl)?.id==='minimax'?'minimax':undefined)})),run:(id,fresh)=>{void runAudioNode(id,fresh)},cancel:id=>{generationTaskControllersRef.current.get(id)?.abort()},upload:(id,file)=>{void uploadAudioNode(id,file)},toVideo:id=>{void createVideoFromAudio(id)},settings:()=>openApiSettings()}
   const activeAudioNode = nodes.find(node=>node.id===activeAudioNodeId&&node.selected&&node.data.kind==='audio')
   const audioOutputMenu=Boolean(nodes.find(node=>node.id===nodeMenu?.connectionSourceId)?.data.kind==='audio')
   const activeAudioModel=enabledAudioModels.find(({connection,model})=>connection.id+'::'+model.id===(activeAudioNode?.data.audio?.modelKey||enabledAudioModels[0]?.connection.id+'::'+enabledAudioModels[0]?.model.id))
   const activeAudioPrice=activeAudioModel?providerPricesByConnection[activeAudioModel.connection.id]?.[activeAudioModel.model.id]:undefined
   const audioListedPrice=activeAudioModel?.model.metadata?.price
-  const activeAudioCost=audioListedPrice?{label:audioListedPrice.unit==='request'?`约 ¥${audioListedPrice.amount.toFixed(2)}`:`¥${audioListedPrice.amount} / 秒`,title:'模型广场公开价格，实际费用以当前账号分组和厂商调用日志为准'}:{label:activeAudioPrice?(activeAudioPrice.billing==='fixed'?formatProviderModelCost(activeAudioPrice,1,usdToCnyRate?.rate):'按用量计费'):'按厂商计费',title:activeAudioPrice?formatProviderPriceTooltip(activeAudioPrice,usdToCnyRate?.rate):'该模型暂未提供公开价格，实际费用以厂商调用日志为准'}
+  const ttsNarration=activeAudioNode?[...edges.filter(edge=>edge.target===activeAudioNode.id&&edge.data?.referenceSelected!==false).flatMap(edge=>nodes.filter(n=>n.id===edge.source&&n.data.kind==='text')).map(n=>n.data.body),activeAudioNode.data.body].filter(Boolean).join('\n\n'):''
+  const activeAudioCost=activeAudioModel&&isHfsyVideoBase(activeAudioModel.connection.baseUrl)&&activeAudioModel.model.id==='seed-tts-3'?{label:`约 ¥${((audioListedPrice?.amount??0.04)*seedTtsUnits(ttsNarration)).toFixed(2)}`,title:'每 1,000 个字符向上取整；参考单价 ¥0.04/千字符，账号倍率及最低计费量以实际扣费为准'}:audioListedPrice?{label:audioListedPrice.unit==='request'?`约 ¥${audioListedPrice.amount.toFixed(2)}`:`¥${audioListedPrice.amount} / 秒`,title:'模型广场公开价格，实际费用以当前账号分组和厂商调用日志为准'}:{label:activeAudioPrice?(activeAudioPrice.billing==='fixed'?formatProviderModelCost(activeAudioPrice,1,usdToCnyRate?.rate):'按用量计费'):'按厂商计费',title:activeAudioPrice?formatProviderPriceTooltip(activeAudioPrice,usdToCnyRate?.rate):'该模型暂未提供公开价格，实际费用以厂商调用日志为准'}
 
   const activeNodeStore = useMemo(() => new KeyedCanvasStore<boolean>(), [])
   const imageProgressStore = useMemo(() => new KeyedCanvasStore<ImageNodeProgress>(), [])
@@ -19352,7 +19358,7 @@ function App() {
                     <button
                       type="button"
                       className="editor-model-empty"
-                      title={formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name || '选择图像模型')}
+                      title={displayedActiveImageModelName}
                       onClick={() => {
                         setImageParameterMenuOpen(false)
                         setQuantityMenuOpen(false)
@@ -19360,8 +19366,8 @@ function App() {
                         else openApiSettings()
                       }}
                     >
-                      <ModelBrandBadge name={formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name)} image />
-                      <span>{activeGenerationNode.data.comparisonEnabled ? `${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 个模型` : formatImageModelName(activeGenerationNode?.data.imageModelName || displayedActiveNodeImageModel?.model.name || (hasCatalogImageModels ? '图像模型尚未启用' : '配置并启用图像模型'))}</span>
+                      <ModelBrandBadge name={displayedActiveImageModelName} image />
+                      <span>{activeGenerationNode.data.comparisonEnabled ? `${activeGenerationNode.data.comparisonModelKeys?.length ?? 0} 个模型` : (displayedActiveNodeImageModel||activeGenerationNode?.data.imageModelName?displayedActiveImageModelName:hasCatalogImageModels?'图像模型尚未启用':'配置并启用图像模型')}</span>
                     </button>
                   </div>
                   <div className="image-editor-options">

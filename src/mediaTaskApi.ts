@@ -1,7 +1,7 @@
 import { compatibleApiHeaders, endpoint, GenerationRequestError, publicImageSourceUrl, type ApiRequestSettings } from './imageApi'
 import { providerFetch, withProviderDeadline } from './providerTransport'
 
-export type AudioProtocol = 'seed' | 'speech' | 'task' | 'minimax'
+export type AudioProtocol = 'seed' | 'seed-tts' | 'speech' | 'task' | 'minimax'
 export type MediaTaskRequest = { kind: 'audio' | 'upscale'; modelKey: string; baseUrl: string; idempotencyKey: string; body: Record<string, unknown>; protocol?: AudioProtocol; taskId?: string; sourceUrl?: string; submitted?: boolean; state?: 'pending' | 'failed' | 'ready'; error?: string }
 export type AudioInputs = { images: string[]; videos: string[]; audios: string[] }
 export function seedAudioIssue(inputs: AudioInputs) {
@@ -18,7 +18,7 @@ export function upscaleInputIssue(blob: Blob, seconds: number, resolution: strin
 const taskData = (payload: Record<string, unknown>) => payload.data && typeof payload.data === 'object' ? payload.data as Record<string, unknown> : payload
 const taskId = (payload: Record<string, unknown>) => String(taskData(payload).id || taskData(payload).task_id || payload.id || payload.task_id || '')
 const resultUrl = (payload: Record<string, unknown>) => { const row=taskData(payload); return String(row.url || row.result_url || row.audio_url || row.video_url || '') }
-const pause = (signal: AbortSignal) => new Promise<void>((resolve,reject) => { const abort=()=>{clearTimeout(timer);reject(signal.reason)};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},2000);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort() })
+const pause = (signal: AbortSignal, delay = 2000) => new Promise<void>((resolve,reject) => { const abort=()=>{clearTimeout(timer);reject(signal.reason)};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},delay);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort() })
 async function json(settings: ApiRequestSettings, path: string, signal: AbortSignal, body?: Record<string, unknown>, idempotencyKey?: string) {
   const response=await providerFetch(endpoint(settings.baseUrl,path),{method:body?'POST':'GET',signal,headers:compatibleApiHeaders(settings,{'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})}),...(body?{body:JSON.stringify(body)}:{})})
   const payload=await response.json().catch(()=>({message:`HTTP ${response.status}`})) as Record<string,unknown>
@@ -31,7 +31,7 @@ async function download(url:string,signal:AbortSignal,settings:ApiRequestSetting
   const failures:string[]=[]
   let status:number|undefined
   const host=new URL(url).hostname
-  const scoped=/^https:\/\/(?:www\.|api\.|apigo\.)?hfsyapi\.cn(?:\/|$)/i.test(settings.baseUrl)&&/(?:^|\.)aixinai\.net$|^www\.qixinai\.net$/i.test(host)
+  const scoped=task.body.model!=='seed-tts-3'&&/^https:\/\/(?:www\.|api\.|apigo\.)?hfsyapi\.cn(?:\/|$)/i.test(settings.baseUrl)&&/(?:^|\.)aixinai\.net$|^www\.qixinai\.net$/i.test(host)
   for(const path of paths)try{
     return await withProviderDeadline(async readSignal=>{
       const headers=path!==url&&scoped?{'X-DisyLab-Media-Authorization':`Bearer ${settings.apiKey}`} : undefined
@@ -52,7 +52,7 @@ export async function runMediaTask(settings:ApiRequestSettings, initial:MediaTas
     if(task.sourceUrl){try{return {blob:await download(task.sourceUrl,signal,settings,task),sourceUrl:task.sourceUrl,task}}catch(error){if(signal.aborted||!task.taskId)throw error}}
     if(!task.taskId){
       if(task.submitted && task.kind==='upscale')throw new Error('上次超分请求未返回任务编号，请先核对服务商记录，避免重复计费。')
-      if(task.submitted && task.protocol!=='seed')throw new Error('上次音频请求未返回结果，请先核对服务商记录。')
+      if(task.submitted && task.protocol!=='seed'&&task.protocol!=='seed-tts')throw new Error('上次音频请求未返回结果，请先核对服务商记录。')
       await save({submitted:true,state:'pending',error:undefined})
       if(task.kind==='audio'&&task.protocol==='minimax'){
         const payload=await json(settings,'t2a_v2',signal,task.body,task.idempotencyKey)
@@ -71,7 +71,7 @@ export async function runMediaTask(settings:ApiRequestSettings, initial:MediaTas
         const blob=await response.blob();if(!blob.size||/json|text\//.test(blob.type))throw new Error('接口没有返回有效音频文件')
         return {blob,task}
       }
-      payload=await json(settings,task.kind==='upscale'?'video/create':task.protocol==='seed'?'audio/generations':'audios/generations',signal,task.body,task.idempotencyKey)
+      payload=await json(settings,task.kind==='upscale'?'video/create':(task.protocol==='seed'||task.protocol==='seed-tts')?'audio/generations':'audios/generations',signal,task.body,task.idempotencyKey)
       const id=taskId(payload),url=resultUrl(payload)
       if(!id&&!url)throw new Error('接口未返回任务编号或结果地址，原请求已保留。')
       await save({taskId:id||undefined,sourceUrl:url||undefined})
@@ -80,8 +80,8 @@ export async function runMediaTask(settings:ApiRequestSettings, initial:MediaTas
     for(;;){
       signal.throwIfAborted()
       if(!payload){
-        try{payload=await json(settings,task.kind==='upscale'?`video/query/${encodeURIComponent(task.taskId!)}`:task.protocol==='seed'?`audio/generations/${encodeURIComponent(task.taskId!)}`:`tasks/${encodeURIComponent(task.taskId!)}`,signal);attempts=0}
-        catch(error){if(signal.aborted||++attempts>=3)throw error;await pause(signal);continue}
+        try{payload=await json(settings,task.kind==='upscale'?`video/query/${encodeURIComponent(task.taskId!)}`:(task.protocol==='seed'||task.protocol==='seed-tts')?`audio/generations/${encodeURIComponent(task.taskId!)}`:`tasks/${encodeURIComponent(task.taskId!)}`,signal);attempts=0}
+        catch(error){if(signal.aborted||++attempts>=3)throw error;await pause(signal,task.protocol==='seed-tts'?5000:2000);continue}
       }
       const row=taskData(payload),state=String(row.status||'processing').toLowerCase()
       if(payload.success===false||/^(failed|failure|error|cancelled|canceled|expired|rejected)$/.test(state)){await save({state:'failed',error:JSON.stringify(row.error||row.fail_reason||payload)});throw new Error(task.error||'媒体任务失败')}
@@ -92,7 +92,7 @@ export async function runMediaTask(settings:ApiRequestSettings, initial:MediaTas
         return {blob:await download(url,signal,settings,task),sourceUrl:url,task}
       }
       if(url&&!task.taskId){await save({sourceUrl:url});return {blob:await download(url,signal,settings,task),sourceUrl:url,task}}
-      payload=undefined;await pause(signal)
+      payload=undefined;await pause(signal,task.protocol==='seed-tts'?5000:2000)
     }
   }catch(error){await save({...(!task.taskId && !task.sourceUrl && error instanceof GenerationRequestError && error.status && error.status>=400 && error.status<500 && ![408,409,429].includes(error.status)?{state:'failed' as const}:{}),error:signal.aborted?'本地等待已停止，服务商任务可能仍在运行，可继续取回。':error instanceof Error?error.message:String(error)});throw error}
 }
