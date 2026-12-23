@@ -186,13 +186,36 @@ test('Cloudflare HFSY relay only exposes documented root endpoints', async () =>
   assert.equal(response.status, 400)
 })
 
-test('public HFSY relay refuses desktop-only balance, usage and administrative root routes', async t => {
- let requests=0;t.mock.method(globalThis,'fetch',async()=>{requests++;return Response.json({})})
- for(const route of ['api/usage/token/','api/usage/token/fund','api/log/token','api/status','api/user/self']){
-  const response=await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/'+route)})
-  assert.equal(response.status,400,route)
+test('HFSY account relay preserves rate-limit cooldown and exposes it to browsers',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:429,headers:{'Retry-After':'73'}}))
+ const response=await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/api/usage/token/fund',{headers:{Authorization:'Bearer rate-limit-fixture'}})})
+ assert.equal(response.status,429);assert.equal(await response.text(),'')
+ assert.equal(response.headers.get('Retry-After'),'73')
+ assert.match(response.headers.get('Access-Control-Expose-Headers'),/Retry-After/i)
+ assert.equal(response.headers.get('Cache-Control'),'no-store')
+})
+
+test('web HFSY account routes require bearer auth and retain exact paths without caching', async t => {
+ const seen=[]
+ t.mock.method(globalThis,'fetch',async(url,init)=>{seen.push(String(url));assert.equal(init.headers.get('Authorization'),'Bearer account-test');assert.equal(init.headers.has('Cookie'),false);return Response.json({success:true,data:{balance:12.5}},{headers:{'Cache-Control':'public, max-age=3600'}})})
+ for(const route of ['api/usage/token/','api/usage/token/fund','api/log/token','dashboard/billing/usage','dashboard/billing/subscription']) {
+  const response=await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/'+route,{headers:{'X-DisyLab-HFSY-Base':'https://www.hfsyapi.cn/v1',Authorization:'Bearer account-test',Cookie:'private=must-not-forward'}})})
+  assert.equal(response.status,200,route);assert.equal(response.headers.get('Cache-Control'),'no-store')
+  assert.equal(seen.at(-1),'https://www.hfsyapi.cn/'+route)
+  const noAuth=await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/'+route)})
+  assert.equal(noAuth.status,401)
  }
- assert.equal(requests,0)
+ assert.equal(seen.length,5)
+ for(const route of ['api/user/self','api/user','api/log','api/usage/token/fund/extra']) assert.equal((await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/'+route)})).status,400)
+ assert.equal((await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/api/usage/token/fund',{method:'POST',headers:{Authorization:'Bearer account-test'}})})).status,400)
+ assert.equal(seen.length,5)
+})
+
+test('HFSY currency status is public and account logs retain query parameters',async t=>{
+ const seen=[];t.mock.method(globalThis,'fetch',async(url,init)=>{seen.push(String(url));return Response.json({success:true})})
+ assert.equal((await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/api/status')})).status,200)
+ assert.equal((await hfsyRelay({request:new Request('https://app.test/hfsy/__root__/api/log/token?page=2&limit=20',{headers:{Authorization:'Bearer test'}})})).status,200)
+ assert.equal(seen[1],'https://apigo.hfsyapi.cn/api/log/token?page=2&limit=20')
 })
 
 test('HFSY relay forwards the official image hosting JSON to the trusted upload endpoint', async (t) => {

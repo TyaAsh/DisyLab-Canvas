@@ -108,7 +108,7 @@ html[lang="en"] :is(.settings-sidebar,.canvas-tools,.agent-composer-footer) { le
 html[lang="en"] .settings-sidebar button { white-space:normal; line-height:1.4; min-height:38px; }
 @media(max-width:640px) {
   body .disy-shell :is(.project-modal,.prompt-library-panel,.asset-library-modal,.generation-history-modal,.api-manager-modal,.storage-modal,.skill-factory-modal) {
-    width:calc(100vw - 16px); height:calc(100dvh - 16px); max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); border-radius:14px;
+    width:calc(100vw - 28px); height:calc(100dvh - 28px); max-width:calc(100vw - 28px); max-height:calc(100dvh - 28px); border-radius:14px;
   }
   .language-settings-panel { padding:20px 16px; }
 }
@@ -202,6 +202,8 @@ select {
   .disy-shell .api-chip {
     font-size: 0 !important;
   }
+  .disy-shell .api-chip.has-hfsy-balance { width: auto; max-width: 170px; padding-inline: 8px; font-size: 12px !important; }
+  .disy-shell .project-home-api.has-hfsy-balance { display: inline-flex; grid-column: 1 / -1; justify-self: end; }
 }
 
 /*

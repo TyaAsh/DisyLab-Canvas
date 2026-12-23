@@ -129,3 +129,12 @@ html[data-color-appearance="light"] .mcp-settings-panel .mcp-copy-control .mcp-c
 .mcp-settings-panel button:disabled { opacity:.5; cursor:wait; }
 .mcp-settings-panel .mcp-file-path { font:12px/1.7 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
 @media(max-width:650px) { .mcp-settings-panel .mcp-client-picker { grid-template-columns:1fr; gap:8px; } .mcp-settings-panel .mcp-client-picker>button { min-height:68px; padding:12px 14px; } .mcp-settings-panel .mcp-client-brand { min-height:28px; } .mcp-settings-panel .mcp-client-picker small { margin-left:38px; margin-top:0; } }
+/* Align the final help section with the setup-step content, not the list marker. */
+.mcp-settings-panel .mcp-help-section{margin:24px 0 0 32px;min-width:0;}
+.mcp-settings-panel .mcp-help-section p{max-width:none;margin:0 0 14px;font-size:12px;line-height:1.85;font-weight:400;overflow-wrap:anywhere;}
+.mcp-settings-panel .mcp-help-section>.mcp-connection-note{margin-bottom:20px;}
+.mcp-settings-panel .mcp-help-section>details{margin:0;padding:0;border-top:1px solid var(--line);}
+.mcp-settings-panel .mcp-help-section>details>summary{min-height:46px;padding:12px 0;box-sizing:border-box;font-weight:500;line-height:1.7;}
+.mcp-settings-panel .mcp-help-section>details>a{display:inline-block;margin:0 0 18px;line-height:1.7;}
+@media(max-width:768px){.mcp-settings-panel .mcp-help-section{margin-left:26px;}}
+@media(max-width:480px){.mcp-settings-panel .mcp-help-section{margin-left:0;}}

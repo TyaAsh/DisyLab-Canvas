@@ -186,6 +186,8 @@ fn trusted(url: &tauri::Url, method: &str) -> Result<bool, String> {
             "/api/usage/token/",
             "/api/usage/token/fund",
             "/api/log/token",
+            "/dashboard/billing/usage",
+            "/dashboard/billing/subscription",
         ]
         .contains(&path)
             && method == "GET";

@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { VideoVendorLogo, hasVideoVendorLogo } from '../videoVendorLogos'
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useAnchoredPopover } from '../useAnchoredPopover'
 import { Check, ChevronDown, MessageCircle } from 'lucide-react'
 
 type ModelBrand = 'openai' | 'gemini' | 'claude' | 'doubao' | 'jimeng' | 'kimi' | 'grok' | 'deepseek' | 'qwen' | 'glm' | 'minimax' | 'google' | 'generic'
-export type SelectOption = { value: string; label: string; detail?: string; brand?: ModelBrand; icon?: ReactNode }
+export type SelectOption = { value: string; label: string; detail?: string; brand?: ModelBrand; icon?: ReactNode; groupLabel?: string }
 type SelectGroup = { label: string; options: SelectOption[] }
 
 const brandMeta: Record<ModelBrand, { label: string; glyph: string; color: string; background: string }> = {
@@ -88,6 +89,7 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
   const menuId = useId()
   const availableOptions = [...options, ...groups.flatMap((group) => group.options)]
   const selected = availableOptions.find((option) => option.value === value)
+  const familyMenu = options.some(option => option.groupLabel)
 
   useAnchoredPopover(open&&!disabled&&variant==='floating',menuRef,()=>setOpen(false),triggerRef)
 
@@ -105,8 +107,14 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
     const menu = menuRef.current
     const initialOption = menu?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]')
       ?? menu?.querySelector<HTMLButtonElement>('[role="option"]')
-    window.requestAnimationFrame(() => initialOption?.focus())
-  }, [open, value])
+    window.requestAnimationFrame(() => {
+      initialOption?.focus({ preventScroll: familyMenu })
+      if (familyMenu) {
+        menu?.scrollTo({ top: 0 })
+        menu?.querySelector('.agent-composer-menu-options')?.scrollTo({ top: 0 })
+      }
+    })
+  }, [open, value, familyMenu])
 
   const moveOptionFocus = (direction: 1 | -1) => {
     const optionButtons = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])]
@@ -130,8 +138,8 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
       }}
     >
       <span className="agent-select-option-main" title={option.label}>
-        {option.brand && <ModelBrandMark brand={option.brand} />}
-        {!option.brand && option.icon && <span className="agent-select-option-icon" aria-hidden="true">{option.icon}</span>}
+        {hasVideoVendorLogo(option.label) ? <VideoVendorLogo name={option.label}/> : option.brand && <ModelBrandMark brand={option.brand} />}
+        {!hasVideoVendorLogo(option.label) && !option.brand && option.icon && <span className="agent-select-option-icon" aria-hidden="true">{option.icon}</span>}
         {variant === 'conversation' && <MessageCircle size={15} aria-hidden="true" />}
         <span className="agent-select-option-text"><strong>{option.label}</strong>{option.detail && <small title={option.detail}>{option.detail}</small>}</span>
       </span>
@@ -159,7 +167,7 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
         }}
       >
         <span className="agent-select-icon" style={{ width: 20, display: 'inline-grid', placeItems: 'center' }}>
-          {selectedBrand ? <ModelBrandMark brand={selectedBrand} /> : selected?.icon ?? icon}
+          {selected && hasVideoVendorLogo(selected.label) ? <VideoVendorLogo name={selected.label}/> : selectedBrand ? <ModelBrandMark brand={selectedBrand} /> : selected?.icon ?? icon}
         </span>
         <span className={`agent-select-value ${selected ? '' : 'is-placeholder'}`}>{selected?.label ?? placeholder}</span>
         <ChevronDown size={14} className="agent-select-chevron" />
@@ -167,11 +175,11 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
         <div
           ref={menuRef}
           id={menuId}
-          className={`${variant==='floating'?'anchored-popover ':''}agent-select-menu is-${variant} ${appearance === 'composer' ? 'is-composer-menu' : appearance==='media'?'is-media-menu':''}`}
+          className={`${variant==='floating'?'anchored-popover ':''}agent-select-menu is-${variant} ${(appearance === 'composer' || familyMenu) ? 'is-composer-menu' : appearance==='media'?'is-media-menu':''}${familyMenu ? ' is-video-family-menu' : ''}`}
           data-expanded={open && !disabled}
           data-anchor-width={variant==='floating'?'true':undefined}
-          data-width={minMenuWidth||undefined}
-          data-max-height={appearance==='composer'?328:260}
+          data-width={familyMenu ? 392 : minMenuWidth||undefined}
+          data-max-height={familyMenu ? 560 : appearance==='composer'?328:260}
           data-align={menuAlign}
           popover={variant === 'floating' ? 'manual' : undefined}
           role="listbox"
@@ -195,10 +203,13 @@ export function AgentSelect({ ariaLabel, value, placeholder, options, groups = [
             }
           }}
         >
-          {appearance === 'composer' && <div className="agent-composer-menu-heading" aria-hidden="true"><span>{ariaLabel}</span><small>{availableOptions.length} 个选项</small></div>}
-          <div className={appearance === 'composer' ? 'agent-composer-menu-options' : 'agent-select-options'} role="presentation">
+          {(appearance === 'composer' || familyMenu) && <div className="agent-composer-menu-heading" aria-hidden="true"><span>{ariaLabel}</span><small>{availableOptions.length} 个选项</small></div>}
+          <div className={appearance === 'composer' || familyMenu ? 'agent-composer-menu-options' : 'agent-select-options'} role="presentation">
           {variant === 'conversation' && <div className="agent-select-menu-heading" aria-hidden="true">对话记录</div>}
-          {options.map(renderOption)}
+          {options.map((option,index) => <Fragment key={option.value}>
+            {option.groupLabel && option.groupLabel !== options[index-1]?.groupLabel && <div className="agent-select-menu-heading agent-video-brand-heading" role="presentation">{option.groupLabel}</div>}
+            {renderOption(option)}
+          </Fragment>)}
           {groups.filter((group) => group.options.length).map((group) => (
             <div key={group.label} className="agent-select-menu-group" role="group" aria-label={group.label}>
               <div className="agent-select-menu-heading" aria-hidden="true">{group.label}</div>

@@ -19,3 +19,6 @@
 .provider-account-panel .account-metrics strong{font-size:27px;line-height:1.3;font-weight:650}
 .provider-account-panel .account-metrics strong.is-text{font-size:19px}
 .provider-account-panel{font-size:13px;line-height:1.7}.provider-account-panel .account-metrics span,.provider-account-panel .account-metrics p,.provider-account-panel .account-metrics small{font-size:12px;line-height:1.7}.provider-account-panel .account-log-heading h3{font-size:15px}.provider-account-panel .account-log-heading p,.provider-account-panel .account-log-heading a,.provider-account-panel .account-log-filters input,.provider-account-panel .account-log-filters select,.provider-account-panel .account-data-note,.provider-account-panel .account-log-footer{font-size:12px}.provider-account-panel .account-log-table{font-size:12px}
+.disy-shell .provider-account-panel .account-metrics strong{font-size:26px!important;line-height:1.3;font-variant-numeric:tabular-nums}
+.disy-shell .provider-account-panel .account-metrics strong.is-text{font-size:18px!important}
+.provider-account-panel .account-stale-note{color:var(--muted);font-size:12px;line-height:1.7;margin:12px 0}.provider-account-panel .account-log-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}

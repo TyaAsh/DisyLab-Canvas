@@ -1,16 +1,21 @@
 import { mainstreamTextModelIds } from './textModelPolicy'
-import { defaultMediaModelEnabled, isRemovedModel, hfsyCatalogMetadata } from './modelCatalog'
+import { defaultMediaModelEnabled, isRemovedModel, hfsyCatalogMetadata, hfsyDocumentedImageModel, hasHfsyMediaPrice } from './modelCatalog'
 export { isRemovedProvider as isRetiredProvider } from './modelCatalog'
 import type { ApiModelConfig } from './store'
+import { manageHfsyVideoModels } from './hfsyVideoFamilies'
 
-export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v8'
-/** Remove old price-page omissions immediately, without deleting task history. */
+export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v12'
+/** Media without a concrete price stay hidden; task history remains intact. */
 export function pruneHfsyCachedModels<T extends { models: ApiModelConfig[]; baseUrl: string; modelsFetchedAt?: string }>(connection: T) {
   let hostname = ''
   try { hostname = new URL(connection.baseUrl).hostname } catch { return connection.models }
   if (!/^(?:(?:www|api|apigo)\.)?hfsyapi\.cn$/i.test(hostname)) return connection.models
-  const models = connection.models.filter(model => hfsyCatalogMetadata(model.id))
-  return models.length === connection.models.length ? connection.models : models
+  const models = manageHfsyVideoModels(connection.baseUrl, connection.models.filter(model => {
+    const reviewed = hfsyCatalogMetadata(model.id)
+    if (model.capability === 'image' || model.capability === 'video') return Boolean((reviewed || hfsyDocumentedImageModel(model.id)) && hasHfsyMediaPrice(model))
+    return Boolean(reviewed)
+  }))
+  return models.length === connection.models.length && models.every((model,index) => model === connection.models[index]) ? connection.models : models
 }
 export function nextCatalogCheck(now = Date.now(), random = Math.random()) {
   return now + (48 + Math.max(0, Math.min(1, random)) * 24) * 60 * 60 * 1000

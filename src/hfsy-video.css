@@ -1,0 +1,82 @@
+/* HFSY family controls share the canvas theme and keep model identity separate from parameters. */
+.disy-shell .welcome-model-badge.has-vendor-logo{background:transparent;color:inherit;width:28px;height:28px;display:grid;place-items:center}.disy-shell .video-vendor-logo{width:26px;height:26px;object-fit:contain;border-radius:6px;flex:none}
+.disy-shell .video-model-menu:has(.video-family-brand){width:392px;max-width:calc(100vw - 32px);padding:14px;max-height:min(720px,calc(100dvh - 72px));overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.disy-shell .video-model-menu:has(.video-family-brand)>header{min-height:36px;padding:0 12px 10px;font-size:13px}
+.disy-shell .video-model-menu .video-family-brand{padding:20px 14px 8px;color:var(--muted);font-size:12px;font-weight:600;line-height:1.5}
+.disy-shell .video-model-menu .video-model-provider-group:first-of-type .video-family-brand:first-child{padding-top:8px}
+.disy-shell .video-model-menu:has(.video-family-brand) .video-model-option-wrap>button{min-height:68px;padding:12px 14px;gap:14px;grid-template-columns:28px minmax(0,1fr) 18px;border-radius:11px}
+.disy-shell .video-model-menu:has(.video-family-brand) .video-model-option-wrap>button>span{gap:7px}
+.disy-shell .video-model-menu:has(.video-family-brand) .video-model-option-wrap strong{font-size:14px!important;line-height:1.45;font-weight:600}
+.disy-shell .video-model-menu:has(.video-family-brand) .model-introduction{font-size:12px;line-height:1.5;color:var(--muted);overflow:visible;white-space:normal}
+.disy-shell .hfsy-family-parameters{width:392px;max-width:calc(100vw - 32px);padding:20px;line-height:1.65}
+.disy-shell .hfsy-family-parameters>header{padding-bottom:18px;margin-bottom:6px;font-size:15px;border-bottom:0}
+.disy-shell .hfsy-family-parameters>section:first-of-type{border-top:0;padding-top:6px}
+.disy-shell .hfsy-family-parameters>section{padding:20px 0;margin:0;border-top:1px solid var(--line)}
+.disy-shell .hfsy-family-parameters>section>label,.disy-shell .hfsy-family-parameters .video-mode-section h3{margin:0 0 12px;font-size:12px;font-weight:550;color:var(--muted)}
+.disy-shell .hfsy-family-parameters .video-quality-options,.disy-shell .hfsy-family-parameters .video-generation-method-options{gap:8px;padding:0;border:0;background:transparent;display:flex;flex-wrap:wrap}
+.disy-shell .hfsy-family-parameters .video-quality-options>button,.disy-shell .hfsy-family-parameters .video-generation-method-options>button{min-height:38px;padding:9px 13px;border:1px solid var(--line);font-size:12px;line-height:1.5;flex:1 1 auto}
+.disy-shell .hfsy-family-parameters .video-quality-options>button.is-selected,.disy-shell .hfsy-family-parameters .video-generation-method-options>button.is-selected{border-color:color-mix(in srgb,var(--accent) 58%,var(--line));background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
+.disy-shell .hfsy-family-parameters button:disabled{opacity:.42;cursor:not-allowed}
+.disy-shell .hfsy-family-parameters .hfsy-reference-scope>small,.disy-shell .hfsy-family-parameters .video-mode-hint{display:block;margin-top:12px;font-size:12px;line-height:1.7;color:var(--muted)}
+.disy-shell .hfsy-family-parameters .hfsy-fixed-resolution{margin:0;color:var(--ink);font-size:13px}
+.disy-shell .hfsy-video-submit-summary{display:flex;flex-direction:column;gap:9px;padding:20px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.65}
+.disy-shell .hfsy-video-submit-summary>strong{font-weight:550;color:var(--muted)}
+.disy-shell .hfsy-video-submit-summary>span{font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+.disy-shell .hfsy-model-details details{border-top:1px solid var(--line);padding:14px 0;font-size:12px;line-height:1.75}
+.disy-shell .hfsy-plan-reference-scope{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1;margin-bottom:6px}.disy-shell .hfsy-plan-reference-scope>button{padding:9px 12px;min-height:36px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:12px;background:transparent}.disy-shell .hfsy-plan-reference-scope>button.is-selected{color:var(--ink);border-color:var(--accent);background:var(--accent-soft)}.disy-shell .hfsy-plan-reference-scope>button:disabled{opacity:.4;cursor:not-allowed}
+.disy-shell .hfsy-model-details summary{cursor:pointer;color:var(--muted);padding:2px 0}
+.disy-shell .hfsy-model-details dl{display:grid;gap:14px;margin:14px 0 0}.disy-shell .hfsy-model-details dt{font-weight:600;color:var(--ink)}.disy-shell .hfsy-model-details dd{margin:4px 0 0;color:var(--muted);overflow-wrap:anywhere}.disy-shell .hfsy-model-details p{margin:12px 0 0;font-size:12px;line-height:1.75;color:var(--muted)}
+.disy-shell .hfsy-managed-video-note{display:flex;align-items:flex-start;gap:9px;padding:13px 4px;margin:0;color:var(--muted);font-size:12px;line-height:1.7}.disy-shell .hfsy-managed-video-note>svg{flex:none;margin-top:3px}
+@media(max-width:600px){.disy-shell .hfsy-family-parameters{padding:16px}.disy-shell .video-model-menu:has(.video-family-brand){padding:10px}.disy-shell .video-model-menu:has(.video-family-brand) .video-model-option-wrap>button{min-height:64px;padding:11px 12px;gap:11px}}
+/* Agent video families use the same readable rhythm as the node model picker. */
+.disy-shell .agent-select-menu.is-video-family-menu{max-width:calc(100vw - 24px);padding:12px;}
+.disy-shell .is-video-family-menu .agent-composer-menu-heading{padding:8px 10px 12px;border-bottom:1px solid var(--line);}
+.disy-shell .is-video-family-menu .agent-composer-menu-options{padding:4px 4px 4px 0;scrollbar-gutter:stable;}
+.disy-shell .is-video-family-menu .agent-video-brand-heading{padding:16px 12px 6px;font-weight:600;color:var(--muted);}
+.disy-shell .agent-select-menu.is-video-family-menu button[role="option"]{min-height:68px;padding:12px;border-radius:10px;}
+.disy-shell .is-video-family-menu .agent-select-option-main{gap:14px;}
+.disy-shell .is-video-family-menu .agent-select-option-text{display:grid;gap:6px;}
+.disy-shell .is-video-family-menu button[role="option"] strong{font-size:14px!important;line-height:1.45;}
+.disy-shell .is-video-family-menu button[role="option"] small{font-size:12px!important;line-height:1.5;}
+/* The global popover rule prevents direct children from shrinking. The list
+   must shrink inside its capped panel so overflow becomes scrollable. */
+.disy-shell .agent-select-menu.is-composer-menu>.agent-composer-menu-options{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+/* Match the video node picker: quiet brand headers and two-line, 68px rows. */
+.disy-shell .editor-model-menu:has(.hfsy-model-brand){width:392px;max-width:calc(100vw - 24px);padding:14px;max-height:min(720px,calc(100dvh - 72px));overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .hfsy-model-brand{padding:20px 14px 8px;font-size:12px;font-weight:600;color:var(--muted);}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap>button{min-height:68px;padding:12px 14px;gap:14px;border-radius:11px;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap>button>span{display:grid;gap:7px;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap strong{font-size:14px!important;line-height:1.45;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .model-introduction{font-size:12px!important;line-height:1.5;white-space:normal;}
+.disy-shell .agent-select-menu.is-video-family-menu{display:flex;flex-direction:column;overflow:hidden;}
+.disy-shell .agent-select-menu.is-video-family-menu>.agent-composer-menu-options{flex:1 1 auto;min-height:0;overflow-y:auto;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .hfsy-model-brand{border:0!important;margin:0;min-height:0;line-height:1.5;background:none;box-shadow:none;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .hfsy-model-brand::after,.disy-shell .editor-model-menu:has(.hfsy-model-brand) .hfsy-model-brand::before{display:none;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap{position:relative;flex:none;min-height:68px;margin:0;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap>button:first-child{width:100%;padding-right:42px;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand) .editor-model-option-wrap .welcome-model-badge{display:grid;place-items:center;width:28px;height:28px;flex:0 0 28px;}
+.disy-shell .editor-model-menu.anchored-popover:has(.hfsy-model-brand){animation:none;transform:none!important;}
+.disy-shell .editor-model-menu:has(.hfsy-model-brand)>.editor-model-menu-heading{border:0;padding:0 12px 10px;min-height:36px;}
+/* Editors and model pickers share the existing canvas material tokens. */
+body .disy-shell :is(.text-node-editor,.image-node-editor,.video-floating-editor){--material-tint:color-mix(in srgb,var(--surface-strong) var(--material-floating-opacity,82%),transparent);background:var(--material-background)!important;border-color:var(--material-edge,var(--line))!important;box-shadow:var(--material-shadow,var(--shadow))!important;backdrop-filter:var(--material-filter)!important;}
+body .disy-shell .agent-select-menu.is-video-family-menu{background:var(--material-background,var(--surface-strong))!important;border-color:var(--material-edge,var(--line))!important;backdrop-filter:var(--material-filter)!important;}
+.disy-shell .is-video-family-menu .agent-composer-menu-heading{border-bottom:0;}
+.disy-shell .unified-audio-model-menu{padding:14px;}
+.disy-shell .unified-audio-model-menu .editor-model-option-wrap>button{min-height:68px;padding:12px 42px 12px 14px;gap:14px;}
+.disy-shell .unified-audio-model-menu .editor-model-option-wrap strong{font-size:14px!important;line-height:1.45;}
+.disy-shell .unified-audio-model-menu .editor-model-option-wrap .model-introduction{font-size:12px!important;line-height:1.5;}
+/* The canvas cards and every node editor use one material, including light mode. */
+:root{--canvas-card-background:radial-gradient(circle at 13% 0%,rgba(255,255,255,.105),transparent 38%),linear-gradient(145deg,rgba(63,69,72,.82),rgba(31,36,38,.88) 48%,rgba(18,22,24,.93));--canvas-card-border:rgba(255,255,255,.2);--canvas-card-shadow:0 18px 48px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.025);}
+html[data-color-appearance="light"]{--canvas-card-background:radial-gradient(circle at 13% 0%,rgba(40,55,72,.044),transparent 38%),linear-gradient(145deg,rgba(255,255,255,.82),rgba(250,251,252,.88) 48%,rgba(250,251,252,.93));--canvas-card-border:rgba(55,69,85,.11);--canvas-card-shadow:0 18px 48px rgba(29,43,60,.072),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.5);}
+body .disy-shell :is(.disy-node.resizable-text-node,.disy-node.image-generation-node,.text-node-editor,.image-node-editor,.video-floating-editor,.audio-floating-editor){background:var(--canvas-card-background)!important;border-color:var(--canvas-card-border)!important;box-shadow:var(--canvas-card-shadow)!important;-webkit-backdrop-filter:blur(26px) saturate(145%)!important;backdrop-filter:blur(26px) saturate(145%)!important;}
+/* Shared parameter rhythm: labels, controls and hints have separate spacing. */
+.disy-shell .hfsy-family-parameters{width:420px;padding:24px;}
+.disy-shell .hfsy-family-parameters>section,.disy-shell .hfsy-family-parameters .agent-generation-parameters-body>section{padding:24px 0;}
+.disy-shell .hfsy-family-parameters section>label,.disy-shell .hfsy-family-parameters .video-mode-section h3{display:block;margin:0 0 14px;font-size:12px!important;font-weight:500;}
+.disy-shell .hfsy-family-parameters .video-quality-options,.disy-shell .hfsy-family-parameters .video-generation-method-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.disy-shell .hfsy-family-parameters .video-quality-options>button,.disy-shell .hfsy-family-parameters .video-generation-method-options>button{min-height:42px;padding:11px 14px;line-height:1.5;}
+.disy-shell .hfsy-family-parameters section>small,.disy-shell .hfsy-family-parameters section>p.video-mode-hint{display:block;margin:14px 0 0;font-size:12px!important;font-weight:400!important;line-height:1.8;color:var(--muted);}
+@media(max-width:600px){.disy-shell .hfsy-family-parameters{padding:18px;max-width:calc(100vw - 24px);}}
+.disy-shell .welcome-agent-footer .welcome-unified-model-select{min-width:0;max-width:240px;}
+.disy-shell .welcome-agent-footer .welcome-unified-model-select>.agent-select-trigger{height:32px;padding:0 8px;gap:7px;background:color-mix(in srgb,var(--ink) 5%,transparent);border:1px solid transparent;border-radius:9px;color:var(--ink);}
+.disy-shell .welcome-unified-model-select .agent-select-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

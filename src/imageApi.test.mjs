@@ -23,6 +23,7 @@ const asModule = (source) => `data:text/javascript;base64,${Buffer.from(source).
 const lifecycle = asModule(await compile('./providerLifecycle.ts'))
 const { inferImageOutput, imageOutputIntent } = await import(asModule(await compile('./imageOutputIntent.ts')))
 const catalog = asModule(await compile('./modelCatalog.ts'))
+const families=asModule((await compile('./hfsyVideoFamilies.ts')).replace("'./modelCatalog'",JSON.stringify(catalog)))
 const transport = asModule(await compile('./providerTransport.ts'))
 const hfsyAccount = asModule((await compile('./hfsyAccount.ts')).replace("'./providerTransport'", JSON.stringify(transport)))
 const providers = asModule(await compile('./apiProviders.ts'))
@@ -30,6 +31,7 @@ const jimeng = asModule((await compile('./jimengCli.ts')).replace("'./providerTr
 const { resolveDesktopProviderRequest } = await import(transport)
 const referenceMediaModule = asModule(await compile('./referenceMediaValidation.ts'))
 const api = await import(asModule((await compile('./imageApi.ts'))
+  .replace("'./hfsyVideoFamilies'",JSON.stringify(families))
   .replace("'./hfsyAccount'", JSON.stringify(hfsyAccount))
   .replace("'./textModelPolicy'", JSON.stringify(asModule(await compile('./textModelPolicy.ts'))))
   .replace("'./referenceMediaValidation'", JSON.stringify(referenceMediaModule))
@@ -39,7 +41,106 @@ const api = await import(asModule((await compile('./imageApi.ts'))
   .replace("'./jimengCli'", JSON.stringify(jimeng))
   .replaceAll("'./modelCatalog'", JSON.stringify(catalog))))
 
-test('HFSY December catalog admits only models present in both pricing and the authenticated account', async t => {
+const hfsyImageIds = [
+  'gpt-image-2','gpt-image-2.5','gpt-image-2.5-flare','gpt-image-2.5-sunburst','gpt-image-2.6','gpt-image-2.6-flare','gpt-image-2.6-sunburst','gpt-image-2pro','gpt-image-2pro-4k',
+  'nano-banana-2','nano-banana-2.1','nano-banana-3','nano-banana-3-8k','nano-banana-pro',
+  'seedream-5.0-pro','seedream-5.5','seedream-5.5-1.5k','seedream-5.5-2k','seedream-5.5-3k',
+  'gemini-3-pro-image-preview','gemini-3.1-flash-image-preview','mj_imagine','mj_blend',
+]
+
+test('server relay supplies overseas prices while local networking stays domestic and public requests omit credentials',async t=>{
+ const row=(model_name,tags,model_price)=>({model_name,tags,quota_type:1,model_price,enable_groups:['default'],supported_endpoint_types:['openai']})
+ const seen=[]
+ t.mock.method(globalThis,'fetch',async(url,init={})=>{
+   const source=String(url),headers=new Headers(init.headers); seen.push(source)
+   if(source.endsWith('/models'))return Response.json({data:['seedream-5.5-2k','gpt-image-2.6','nano-banana-3','unpriced-image','Doubao-Seedance-2.0'].map(id=>({id}))})
+   assert.equal(headers.has('Authorization'),false);assert.equal(headers.has('Cookie'),false)
+   return Response.json({success:true,data:source.startsWith('https://disylab.pages.dev/')
+     ? [row('gpt-image-2.6','图片',.02),row('nano-banana-3','图片',.1),row('seedream-5.5-2k','图片',9)]
+     : [row('seedream-5.5-2k','图片',.2)]})
+ })
+ const models=await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'must-not-reach-public-pricing'})
+ assert.deepEqual(models.map(m=>m.id),['gpt-image-2.6','nano-banana-3','seedream-5.5-2k'])
+ assert.equal(models.find(m=>m.id==='gpt-image-2.6').metadata.price.amount,.02)
+ assert.equal(models.find(m=>m.id==='seedream-5.5-2k').metadata.price.amount,.2)
+ assert.ok(seen.includes('https://disylab.pages.dev/hfsy/__root__/api/pricing'))
+})
+
+test('documented images require prices and account access; missing prices stay hidden', async t => {
+  const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'}
+  let accountIds=hfsyImageIds, priced=true
+  t.mock.method(globalThis,'fetch',async url=>String(url).endsWith('/models')
+    ? Response.json({data:[...accountIds.map(id=>({id})),{id:'undocumented-image'},{id:'mj_action'},{id:'mj_describe'}]})
+    : Response.json({success:true,data:hfsyImageIds.map(model_name=>({model_name,tags:'图片',enable_groups:['default'],supported_endpoint_types:['openai'],...(priced?{quota_type:1,model_price:0.07}: {})}))}) )
+  const rows=await api.fetchRemoteModels(settings)
+  assert.deepEqual(rows.map(x=>x.id).sort(),[...hfsyImageIds].sort())
+  assert.ok(rows.every(x=>x.capability==='image'&&api.getHfsyImageCapabilities(settings.baseUrl,x.id)))
+  assert.equal(rows.find(x=>x.id==='gpt-image-2.6').metadata.price.amount,0.07)
+  accountIds=['gpt-image-2.6','nano-banana-3']
+  assert.deepEqual((await api.fetchRemoteModels(settings)).map(x=>x.id),accountIds)
+  priced=false
+  assert.deepEqual(await api.fetchRemoteModels(settings),[])
+})
+
+test('all documented image generators submit using the native HFSY image endpoint',async t=>{
+  const requests=[]
+  t.mock.method(globalThis,'fetch',async (url,init={})=>{
+    requests.push({url:String(url),body:JSON.parse(init.body)})
+    return Response.json({id:'image-task',status:'completed',images:[{url:'https://cdn.example.test/output.png'}]})
+  })
+  for(const model of hfsyImageIds) {
+    await api.generateRemoteImages({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model},{prompt:'draw',count:1,aspectRatio:'1:1'})
+    assert.equal(requests.at(-1).url,'https://www.hfsyapi.cn/v1/image/create')
+    assert.equal(requests.at(-1).body.model,model)
+    assert.equal(requests.at(-1).body.prompt,'draw')
+  }
+  const count=requests.length
+  await assert.rejects(api.generateRemoteImages({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'mj_imagine'},{prompt:'长'.repeat(1025),count:1}),/图片参数不符合/)
+  assert.equal(requests.length,count)
+})
+
+test('provider labels tolerate unfinished drafts while requests retain address validation', async () => {
+  for (const draft of ['', ' ', '://', 'not a url']) assert.doesNotThrow(() => api.resolveProviderLabel(draft))
+  await assert.rejects(api.fetchRemoteModels({baseUrl:'',apiKey:'mock'}), /接口地址不能为空/)
+})
+
+test('SD 2.6 normal, Flash and NV use native reference arrays and enforce reviewed limits', async t => {
+  const baseUrl='https://www.hfsyapi.cn/v1', bodies=[]
+  t.mock.method(globalThis,'fetch',async (_url, init={}) => {
+    if(init.method==='POST') { bodies.push(JSON.parse(init.body)); return Response.json({id:'sd26-task',status:'completed',result_url:'https://cdn.example.test/sd26.mp4'}) }
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  for(const model of ['sd-2.6-720','sd-2.6-1080','sd-2.6-4k','sd-2.6-flash-720-fixed','sd-2.6-flash-1080','sd-2.6-720-nv','sd-2.6-flash-1080-nv']) {
+    const settings={baseUrl,apiKey:'mock',model}, nv=model.endsWith('-nv'), flash=model.includes('flash')
+    const options={prompt:'@image1 小船经过水面',seconds:30,size:'16:9',mode:'all_reference',referenceImages:['https://cdn.example.test/a.png'],referenceAudios:['https://cdn.example.test/a.mp3'],...(!nv?{referenceVideos:['https://cdn.example.test/a.mp4']}: {})}
+    const limits=api.hfsyVideoLimits(model), rules=api.videoReferenceRules(baseUrl,model)
+    assert.equal(limits.images,flash?10:30); assert.equal(limits.videos,nv?0:flash?5:10); assert.equal(limits.audios,flash?5:10); assert.equal(limits.prompt,15000)
+    assert.equal(rules.frames,false); assert.equal(rules.totals.maxImageBytes,200*1024**2); assert.equal(rules.totals.maxVideoSeconds,15)
+    assert.equal(api.videoEditingCapabilities(baseUrl,model).supported,false)
+    await api.generateRemoteVideo(settings,options)
+    assert.deepEqual(bodies.at(-1),{model,prompt:options.prompt,duration:30,ratio:'16:9',orientation:'landscape',images:options.referenceImages,audios:options.referenceAudios,...(!nv?{videos:options.referenceVideos}: {})})
+    const count=bodies.length
+    for(const patch of [{seconds:31},{prompt:'长'.repeat(15001)},{mode:'first_last_frame',firstFrame:options.referenceImages[0],lastFrame:options.referenceImages[0]},...(nv?[{referenceVideos:['https://cdn.example.test/a.mp4']}]:[])]) await assert.rejects(api.generateRemoteVideo(settings,{...options,...patch}))
+    assert.equal(bodies.length,count)
+  }
+})
+
+test('HFSY excluded Seedance models cannot submit, but existing tasks remain retrievable',async t=>{
+  const calls=[]
+  t.mock.method(globalThis,'fetch',async (url,init={})=>{
+    calls.push([String(url),init.method??'GET'])
+    if(String(url).includes('/video/query'))return Response.json({data:{id:'old-task',status:'completed',result_url:'https://cdn.example.test/old.mp4'}})
+    return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+  })
+  for(const model of ['Doubao-Seedance-2.0','Doubao-Seedance-2.0-fast','Doubao-Seedance-2.0-mini','Doubao-Seedance-2.5']) {
+    const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model}
+    await assert.rejects(api.generateRemoteVideo(settings,{prompt:'x',seconds:5,size:'16:9'}),/此模型已移除/)
+    await api.recoverGeneratedVideoTask(settings,'old-task')
+  }
+  assert.equal(calls.some(([,method])=>method==='POST'),false)
+})
+
+test('HFSY admits reviewed pricing or documented images only when present in the authenticated account', async t => {
   const seen=[]
   t.mock.method(globalThis,'fetch',async url=>{
     seen.push(String(url))
@@ -73,6 +174,44 @@ test('HFSY Kling 4.5 distinguishes prompt and exclusive frame request schemas',a
     assert.equal(bodies.length,count)
     assert.match(api.videoModeLimits(settings.baseUrl,settings.model,'all_reference').unsupported,/不支持/)
   }
+})
+
+test('all 32 grouped HFSY routes submit the selected real ID and NV never accepts reference videos',async t=>{
+ const {HFSY_VIDEO_FAMILIES,resolveHfsyVideoChoice}=await import(families)
+ const connection={id:'mock-connection',baseUrl:'https://www.hfsyapi.cn/v1'}
+ const choices=HFSY_VIDEO_FAMILIES.flatMap(family=>family.variants.map(variant=>({connection,model:{id:variant.id,name:variant.id,capability:'video',enabled:true}})))
+ const bodies=[]
+ t.mock.method(globalThis,'fetch',async(_url,init={})=>{
+  if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'fixture-task',status:'completed',result_url:'https://cdn.example.test/result.mp4'})}
+  return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+ })
+ for(const family of HFSY_VIDEO_FAMILIES){
+  const first=choices.find(choice=>choice.model.id===family.variants[0].id)
+  for(const variant of family.variants){
+   const choice=resolveHfsyVideoChoice(choices,first,variant.resolution,variant.scope,variant.billing)
+   const settings={baseUrl:connection.baseUrl,apiKey:'fixture-key',model:choice.model.id}
+   const options={prompt:'小船经过水面',seconds:api.hfsyVideoLimits(choice.model.id).minSeconds,size:'16:9',aspectRatio:'16:9',resolution:variant.resolution,mode:variant.id==='minimax-h3'?'all_reference':'text2video',...(variant.id==='minimax-h3'?{referenceImages:['https://cdn.example.test/a.png']}:/^muse-video-2\.0-(?:edit|extend)$/.test(variant.id)?{mode:'all_reference',referenceVideos:['https://cdn.example.test/a.mp4']}:{})}
+   await api.generateRemoteVideo(settings,options);assert.equal(bodies.at(-1).model,variant.id)
+   if(variant.scope){
+    const mixed={...options,mode:'all_reference',referenceImages:['https://cdn.example.test/a.png'],referenceVideos:['https://cdn.example.test/a.mp4'],referenceAudios:['https://cdn.example.test/a.mp3']}
+    if(variant.scope==='with-video'){await api.generateRemoteVideo(settings,mixed);assert.deepEqual(bodies.at(-1).videos,mixed.referenceVideos)}
+    else{const before=bodies.length;await assert.rejects(api.generateRemoteVideo(settings,mixed));assert.equal(bodies.length,before)}
+   }
+  }
+ }
+})
+
+test('HappyWan both reference ranges submit exclusive first/last-frame fields at every resolution',async t=>{
+ const bodies=[]
+ t.mock.method(globalThis,'fetch',async(_url,init={})=>{
+  if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'happy-frame-task',status:'completed',result_url:'https://cdn.example.test/happy.mp4'})}
+  return new Response('video',{headers:{'Content-Type':'video/mp4'}})
+ })
+ for(const tier of ['480','720','1080'])for(const suffix of ['','-nv']){
+  const model='happywan-'+tier+suffix,settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fixture-key',model}
+  await api.generateRemoteVideo(settings,{prompt:'小船经过水面',seconds:4,size:'16:9',aspectRatio:'auto',resolution:tier+'p',mode:'first_last_frame',firstFrame:'https://cdn.example.test/a.png',lastFrame:'https://cdn.example.test/b.png'})
+  assert.deepEqual(bodies.at(-1),{model,prompt:'小船经过水面',duration:4,start_image_url:'https://cdn.example.test/a.png',end_image_url:'https://cdn.example.test/b.png'})
+ }
 })
 
 test('HFSY SD fixed and draft use the documented reference and first-frame fields',async t=>{
@@ -439,17 +578,17 @@ test('removed model families cannot issue text, image or video generation reques
 
 test('refreshing authenticated HFSY models removes retired families from both account and marketplace catalogs',async t=>{
   t.mock.method(globalThis,'fetch',async url=>{
-    if(String(url).includes('/api/pricing')) return Response.json({success:true,data:['muse-video','wan-3.0-720','Doubao-Seedance-2.0'].map(model_name=>({model_name,tags:['视频'],enable_groups:['default'],supported_endpoint_types:['video']}))})
+    if(String(url).includes('/api/pricing')) return Response.json({success:true,data:['muse-video','wan-3.0-720','Doubao-Seedance-2.0'].map(model_name=>({model_name,tags:['视频'],enable_groups:['default'],supported_endpoint_types:['video'],quota_type:1,model_price:0.3,price_per_second_display:true}))})
     return Response.json({data:[{id:'muse-video'},{id:'MUSE_image'},{id:'alias',name:'Muse Spark'},{id:'wan-3.0-720'},{id:'Doubao-Seedance-2.0'}]})
   })
   const models=await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fake'})
-  assert.deepEqual(models.map(x=>x.id).sort(),['Doubao-Seedance-2.0','wan-3.0-720'].sort())
+  assert.deepEqual(models.map(x=>x.id),['wan-3.0-720'])
   assert.ok(models.every(x=>x.capability==='video'))
 })
 
 test('HFSY prefers the requested www price page over stale secondary and account-only listings',async t=>{
  const seen=[]
- const row=(model_name,tags)=>({model_name,tags,enable_groups:['default'],supported_endpoint_types:['openai']})
+ const row=(model_name,tags)=>({model_name,tags,enable_groups:['default'],supported_endpoint_types:['openai'],quota_type:1,model_price:0.3,price_per_second_display:true})
  t.mock.method(globalThis,'fetch',async(url,init)=>{
   seen.push(String(url))
   if(String(url).includes('/api/pricing')){
@@ -802,7 +941,7 @@ test('GRS uses Gemini native JSON and SSE only when the connection selects v1bet
   assert.deepEqual(urls, ['https://grsaiapi.com/v1/chat/completions', 'https://grsaiapi.com/v1beta/models/gemini-3.8-flash:generateContent', 'https://grsaiapi.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse'])
 })
 
-test('HFSY removes every price-page omission even when account access and local adapters still exist', async (t) => {
+test('HFSY hides account models that have no returned public price', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const headers = new Headers(init.headers)
     if (String(url).endsWith('/api/pricing')) {
@@ -830,11 +969,11 @@ test('HFSY uses backup pricing only on primary failure and never falls back to a
  failAll=false;malformedAccount=true;await assert.rejects(api.fetchRemoteModels(settings),/无效的账号模型目录/)
 })
 
-test('server-region pricing extras cannot reintroduce models missing from the reviewed www page',async t=>{
+test('reviewed documented images survive regional omissions from the pricing page',async t=>{
  t.mock.method(globalThis,'fetch',async url=>String(url).endsWith('/models')
   ?Response.json({data:[{id:'gpt-image-2.6'},{id:'nano-banana-3'},{id:'kling-4.5-480'}]})
-  :Response.json({success:true,data:['gpt-image-2.6','nano-banana-3','kling-4.5-480'].map(model_name=>({model_name,tags:/kling/.test(model_name)?'视频':'图片',enable_groups:['default'],supported_endpoint_types:['openai']}))}))
- assert.deepEqual((await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'})).map(m=>m.id),['kling-4.5-480'])
+  :Response.json({success:true,data:['gpt-image-2.6','nano-banana-3','kling-4.5-480'].map(model_name=>({model_name,tags:/kling/.test(model_name)?'视频':'图片',enable_groups:['default'],supported_endpoint_types:['openai'],quota_type:1,model_price:.1}))}))
+ assert.deepEqual((await api.fetchRemoteModels({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock'})).map(m=>m.id).sort(),['gpt-image-2.6','nano-banana-3','kling-4.5-480'].sort())
 })
 
 test('HFSY native images use documented pixel sizes, transparency and GET polling', async (t) => {
@@ -927,21 +1066,13 @@ test('HFSY routes MiniMax, Kling and native Seedance using their own fields', as
   await assert.rejects(() => api.generateRemoteVideo({ ...settings, model: 'minimax-h3' }, base), /视频参数不符合模型要求/)
   await api.generateRemoteVideo({ ...settings, model: 'minimax-h3' }, { ...base, referenceImages: ['https://cdn.example.test/image.png'], referenceAudios: ['https://cdn.example.test/voice.mp3'] })
   await api.generateRemoteVideo({ ...settings, model: 'kling-o3' }, { ...base, size: 'square' })
-  await api.generateRemoteVideo({ ...settings, model: 'Doubao-Seedance-2.0-fast' }, {
+  await assert.rejects(api.generateRemoteVideo({ ...settings, model: 'Doubao-Seedance-2.0-fast' }, {
     ...base, mode: 'first_last_frame', firstFrame: 'https://cdn.example.test/first.png', lastFrame: 'https://cdn.example.test/last.png',
     resolution: '720p', generateAudio: false, referenceAudios: ['asset://reviewed-audio'],
-  })
+  }), /此模型已移除/)
   assert.deepEqual(bodies[0], { model: 'minimax-h3', prompt: 'test', duration: 5, orientation: 'portrait', images: ['https://cdn.example.test/image.png'], audios: ['https://cdn.example.test/voice.mp3'] })
   assert.equal(bodies[1].orientation, 'square')
-  assert.deepEqual(bodies[2], {
-    model: 'Doubao-Seedance-2.0-fast', duration: 5, ratio: '9:16', resolution: '720p', generate_audio: false,
-    content: [
-      { type: 'text', text: 'test' },
-      { type: 'image_url', image_url: { url: 'https://cdn.example.test/first.png' }, role: 'first_frame' },
-      { type: 'image_url', image_url: { url: 'https://cdn.example.test/last.png' }, role: 'last_frame' },
-      { type: 'audio_url', audio_url: { url: 'asset://reviewed-audio' }, role: 'reference_audio' },
-    ],
-  })
+  assert.equal(bodies.length, 2)
   assert.equal(api.hfsyVideoLimits('sd-2.5-1080').images, 30)
   assert.equal(api.hfsyVideoLimits('wan-3.0-720').maxSeconds, 30)
 })
@@ -2589,4 +2720,15 @@ test('HFSY recovery bypasses a stale query snapshot using another GET form witho
  })
  const result=await api.resumeHfsyVideoTask({baseUrl:'https://www.hfsyapi.cn/v1',model:'happywan-720',apiKey:'mock'},'stale-task')
  assert.equal(result.sourceUrl,'https://fixture/ready.mp4');assert.equal(result.taskId,'stale-task');assert.equal(calls.filter(([url])=>url.includes('video/query')).length,11)
+})
+
+test('Muse new operations require a source video and use the documented HFSY schema',async t=>{
+ const bodies=[];t.mock.method(globalThis,'fetch',async(url,init={})=>{if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'muse-task',status:'completed',result_url:'https://fixture/muse.mp4'})}return new Response('video',{headers:{'Content-Type':'video/mp4'}})})
+ for(const model of ['muse-video-2.0-edit','muse-video-2.0-extend']){const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fake',model};const options={prompt:'接着原片继续行走',seconds:5,size:'16:9',aspectRatio:'16:9',mode:'all_reference'};await assert.rejects(api.generateRemoteVideo(settings,options));assert.equal(bodies.length,model.endsWith('extend')?1:0);await api.generateRemoteVideo(settings,{...options,referenceVideos:['https://fixture/source.mp4']});assert.deepEqual(bodies.at(-1),{model,prompt:options.prompt,duration:5,ratio:'16:9',resolution:'720p',videos:['https://fixture/source.mp4']})}
+})
+
+test('Muse first frame submits the real first-frame field with fixed 720p output',async t=>{
+ let body;t.mock.method(globalThis,'fetch',async(url,init={})=>{if(init.method==='POST'){body=JSON.parse(init.body);return Response.json({id:'muse-first',status:'completed',result_url:'https://fixture/muse.mp4'})}return new Response('video',{headers:{'Content-Type':'video/mp4'}})})
+ await api.generateRemoteVideo({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',model:'muse-video-2.0'},{prompt:'图片中的小船前进',seconds:5,size:'16:9',aspectRatio:'16:9',mode:'image2video',firstFrame:'https://fixture/first.png'})
+ assert.deepEqual(body,{model:'muse-video-2.0',prompt:'图片中的小船前进',duration:5,ratio:'16:9',resolution:'720p',start_image_url:'https://fixture/first.png'})
 })

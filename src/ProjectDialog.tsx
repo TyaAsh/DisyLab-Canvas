@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, Info, X } from 'lucide-react'
 
@@ -24,12 +24,21 @@ const dangerButtonClass = 'border-[rgba(238,112,104,.45)] bg-[#a94440] text-whit
 export function useProjectDialog() {
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const resolverRef = useRef<((value: boolean) => void) | null>(null)
+  const panelRef = useRef<HTMLElement>(null)
 
   const settle = useCallback((value: boolean) => {
     resolverRef.current?.(value)
     resolverRef.current = null
     setDialog(null)
   }, [])
+
+  useEffect(() => {
+    if (!dialog) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // Put the safe action first for destructive confirmations.
+    panelRef.current?.querySelector<HTMLButtonElement>('footer button')?.focus()
+    return () => { if (opener?.isConnected) opener.focus() }
+  }, [dialog])
 
   const confirm = useCallback((options: DialogOptions) => new Promise<boolean>((resolve) => {
     resolverRef.current?.(false)
@@ -45,7 +54,14 @@ export function useProjectDialog() {
 
   const dialogNode = <AnimatePresence>
     {dialog && <motion.div className={backdropClass} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => settle(false)}>
-      <motion.section role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" className={`${dialogClass} ${dialog.danger ? 'border-[rgba(238,112,104,.32)]' : ''}`} initial={{ opacity: 0, y: 12, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .985 }} onClick={(event) => event.stopPropagation()}>
+      <motion.section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" className={`${dialogClass} ${dialog.danger ? 'border-[rgba(238,112,104,.32)]' : ''}`} initial={{ opacity: 0, y: 12, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .985 }} onClick={(event) => event.stopPropagation()} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); settle(false) }
+        if (event.key === 'Tab') {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+          const first = buttons[0], last = buttons[buttons.length - 1]
+          if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) { event.preventDefault(); (event.shiftKey ? last : first)?.focus() }
+        }
+      }}>
         <header className={headerClass}>
           <span className={`${iconClass} ${dialog.danger ? 'bg-[rgba(190,68,62,.2)] text-[#ffb6b0]' : ''}`}>{dialog.danger ? <AlertTriangle size={17} /> : <Info size={17} />}</span>
           <button className={closeClass} type="button" aria-label="关闭" onClick={() => settle(false)}><X size={16} /></button>

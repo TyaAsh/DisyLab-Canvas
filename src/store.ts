@@ -1,5 +1,5 @@
 import { isRetiredProvider } from './providerCatalogSync'
-import { isRemovedModel, readModelMetadata, reviewedHfsyModels, defaultMediaModelEnabled, type ModelMetadata } from './modelCatalog'
+import { hasHfsyMediaPrice, isExcludedHfsyModel, isRemovedModel, readModelMetadata, reviewedHfsyModels, defaultMediaModelEnabled, type ModelMetadata } from './modelCatalog'
 /*!
  * Copyright (c) 2026 DisyLab. All rights reserved.
  * Proprietary source-available software under LicenseRef-DisyLab-Proprietary.
@@ -12,6 +12,7 @@ import { isRemovedModel, readModelMetadata, reviewedHfsyModels, defaultMediaMode
 import { create } from 'zustand'
 import { isJimengCliBase, JIMENG_LOCAL_CREDENTIAL } from './jimengCli'
 import { isDesktopApp } from './providerTransport'
+import { manageHfsyVideoModels } from './hfsyVideoFamilies'
 
 const API_SETTINGS_KEY = 'disy-api-settings'
 const API_SECRETS_KEY = 'disy-api-secrets'
@@ -106,7 +107,7 @@ function readApiSettings(): ApiSettings {
     try { saved = JSON.parse(localStorage.getItem('disy-desktop-models') ?? '{}') } catch { /* use the reviewed directory */ }
     const connection = saved.connections?.find(c => c.id === 'desktop-hfsy')
     const previous = new Map(connection?.models?.map(m => [m.id, m]) ?? [])
-    const models = reviewedHfsyModels().filter(model => !connection?.modelsFetchedAt || previous.has(model.id)).map(model => ({ ...model, enabled: previous.get(model.id)?.enabled ?? (defaultMediaModelEnabled(model) || model.id === 'kling-4.5-480' || model.id === 'deepseek-v4-pro' || /claude/.test(model.id)), manuallyEnabled: previous.get(model.id)?.manuallyEnabled }))
+    const models = manageHfsyVideoModels('https://www.hfsyapi.cn/v1', reviewedHfsyModels().filter(model => !connection?.modelsFetchedAt || previous.has(model.id)).map(model => ({ ...model, enabled: previous.get(model.id)?.enabled ?? (defaultMediaModelEnabled(model) || model.id === 'kling-4.5-480' || model.id === 'deepseek-v4-pro' || /claude/.test(model.id)), manuallyEnabled: previous.get(model.id)?.manuallyEnabled })))
     return { connections: [{ id: 'desktop-hfsy', name: 'HFSY', baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'desktop-managed', authMode: 'bearer', models, modelsFetchedAt: connection?.modelsFetchedAt }], selectedTextModel: saved.selectedTextModel ?? { connectionId: 'desktop-hfsy', modelId: 'deepseek-v4-pro' }, selectedImageModel: saved.selectedImageModel ?? { connectionId: 'desktop-hfsy', modelId: 'seedream-5.5-2k' } }
   }
   const secrets = readSecretMap()
@@ -138,12 +139,13 @@ function readApiSettings(): ApiSettings {
                 if (!candidate || typeof candidate !== 'object') return []
                 const model = candidate as Partial<ApiModelConfig>
                 if (typeof model.id !== 'string' || !model.id.trim() || !['text', 'image', 'video', 'audio', 'unknown'].includes(String(model.capability))) return []
-                if (isRemovedModel({ id: model.id, name: model.name })) return []
+                if (isRemovedModel({ id: model.id, name: model.name }) || /^https?:\/\/(?:(?:www|api|apigo)\.)?hfsyapi\.cn(?:\/|$)/i.test(baseUrl) && isExcludedHfsyModel(model.id)) return []
                 // Older saved catalogs may have treated unrecognised HFSY
                 // video IDs (such as sd-2.5-720) as text. Correct those
                 // entries on load without changing user-selected image/audio types.
                 const inferred = inferLegacyCapability(model.id)
                 const capability = model.capability === 'text' && inferred === 'video' ? 'video' : model.capability as ModelCapability
+                if (/^https?:\/\/(?:(?:www|api|apigo)\.)?hfsyapi\.cn(?:\/|$)/i.test(baseUrl) && !hasHfsyMediaPrice({ id: model.id, capability, metadata: readModelMetadata(model.metadata) })) return []
                 return [{
                   id: model.id,
                   name: typeof model.name === 'string' && model.name.trim() ? model.name : model.id,
@@ -165,7 +167,7 @@ function readApiSettings(): ApiSettings {
       // loading so they cannot remain selectable after this update, and erase
       // their session-only credentials at the same time.
       const removedApiYiIds = loadedConnections.filter(connection => isApiYiConnection(connection) || isRetiredProvider(connection)).map((connection) => connection.id)
-      const connections = loadedConnections.filter((connection) => !isApiYiConnection(connection) && !isRetiredProvider(connection))
+      const connections = loadedConnections.filter((connection) => !isApiYiConnection(connection) && !isRetiredProvider(connection)).map(connection => ({ ...connection, models: manageHfsyVideoModels(connection.baseUrl,connection.models) }))
       const removedModels = value.connections.some((item, index) => item && typeof item === 'object'
         && Array.isArray(item.models) && item.models.length !== loadedConnections[index].models.length)
       if (removedApiYiIds.length || removedModels) {
@@ -267,7 +269,7 @@ export const useDisyStore = create<DisyStore>((set) => ({
   setActivePanel: (activePanel) => set({ activePanel }),
   saveApiSettings: (apiSettings) => {
     const connections = apiSettings.connections.filter(connection => !isRetiredProvider(connection) && !isApiYiConnection(connection))
-      .map(connection => ({ ...connection, models: connection.models.filter(model => !isRemovedModel(model)) }))
+      .map(connection => ({ ...connection, models: manageHfsyVideoModels(connection.baseUrl, connection.models.filter(model => !isRemovedModel(model) && !(/^https?:\/\/(?:(?:www|api|apigo)\.)?hfsyapi\.cn(?:\/|$)/i.test(connection.baseUrl) && (isExcludedHfsyModel(model.id) || !hasHfsyMediaPrice(model))))) }))
     const retainedSelection = (selection: ModelSelection | undefined) => selection && connections.some(connection => connection.id === selection.connectionId && connection.models.some(model => model.id === selection.modelId)) ? selection : undefined
     apiSettings = { ...apiSettings, connections, selectedTextModel: retainedSelection(apiSettings.selectedTextModel), selectedImageModel: retainedSelection(apiSettings.selectedImageModel) }
     persistApiSettings(apiSettings)

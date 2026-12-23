@@ -31,7 +31,7 @@ export function modelPriceLabel(model: Model) {
   return price ? `¥${price.amount.toLocaleString('zh-CN', { maximumFractionDigits:6 })} / ${price.unit === 'second' ? '秒' : model.capability==='video'?'条':'次'}` : ''
 }
 
-export function modelKeyFacts(baseUrl: string, model: Model) {
+function modelCapabilityFacts(baseUrl: string, model: Model) {
   if (resolveProviderLabel(baseUrl) === 'HFSY' && model.id.toLowerCase() === 'sd-2.5-1080-final') return '480p 样片转正片 · 1080p · 时长跟随样片'
   const image = model.capability === 'image' ? getImageModelCapabilities(baseUrl, model.id) : undefined
   if (image) return [image.resolutions.join(' / '), 'images' in image ? `最多 ${image.images} 张参考图` : undefined, image.outputs.includes('transparent-png') ? '透明背景' : undefined].filter(Boolean).join(' · ')
@@ -40,6 +40,14 @@ export function modelKeyFacts(baseUrl: string, model: Model) {
   if (model.capability === 'text') return /opus|astra|reasoner|pro/i.test(model.id) ? '复杂分析 · 长文 · 代码' : /haiku|flash|mini|luna/i.test(model.id) ? '轻量对话 · 快速处理' : '对话 · 写作 · 代码'
   if(model.capability==='audio')return /seed-audio/.test(model.id)?'配音 · 音乐 · 音效':'文字配音 · 查看音色说明'
   return model.capability === 'image' ? '图像创作' : model.capability === 'video' ? '视频创作' : '查看厂商介绍'
+}
+
+export function modelKeyFacts(baseUrl: string, model: Model) {
+  const facts = modelCapabilityFacts(baseUrl, model)
+  if (model.capability !== 'image' && model.capability !== 'video') return facts
+  const metadata = model.metadata?.price ? model.metadata : resolveProviderLabel(baseUrl) === 'HFSY' ? hfsyCatalogMetadata(model.id) : model.metadata
+  const price = modelPriceLabel({ ...model, metadata })
+  return [facts, price].filter(Boolean).join(' · ')
 }
 
 export function ModelInformation({ model, baseUrl }: { model: Model; baseUrl: string }) {
@@ -76,7 +84,8 @@ export function ModelInformation({ model, baseUrl }: { model: Model; baseUrl: st
       <dl>{facts.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {priceLabel && <p className="model-information-price">{priceLabel}</p>}
       {metadata?.price && <p className="model-information-note">官网公开标价，实际扣费以账号分组和厂商账单为准。</p>}
-      {metadata?.sourceUrl && <a href={metadata.sourceUrl} target="_blank" rel="noreferrer">查看厂商说明与价格 ↗</a>}
+      {!metadata?.price && metadata?.sourceUrl?.includes('/docs/api') && <p className="model-information-note">官方文档已提供接口，公开价格暂未提供。实际费用以账号分组和厂商账单为准。</p>}
+      {metadata?.sourceUrl && <a href={metadata.sourceUrl} target="_blank" rel="noreferrer">{metadata.price ? '查看厂商说明与价格 ↗' : '查看厂商说明'}</a>}
     </div></div>}
   </div>
 }

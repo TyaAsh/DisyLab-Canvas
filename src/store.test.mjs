@@ -6,11 +6,13 @@ import ts from 'typescript'
 const compile=async file=>ts.transpileModule(await readFile(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
 const data=source=>`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
 const catalog=data(await compile('./modelCatalog.ts'))
+const families=data((await compile('./hfsyVideoFamilies.ts')).replace("'./modelCatalog'",JSON.stringify(catalog)))
+const {hfsyVideoVariant}=await import(families)
 const policy=data(await compile('./textModelPolicy.ts'))
-const sync=data((await compile('./providerCatalogSync.ts')).replaceAll("'./modelCatalog'",JSON.stringify(catalog)).replace("'./textModelPolicy'",JSON.stringify(policy)))
+const sync=data((await compile('./providerCatalogSync.ts')).replaceAll("'./modelCatalog'",JSON.stringify(catalog)).replace("'./textModelPolicy'",JSON.stringify(policy)).replace("'./hfsyVideoFamilies'",JSON.stringify(families)))
 const transport=data(await compile('./providerTransport.ts'))
 const cli=data((await compile('./jimengCli.ts')).replace("'./providerTransport'",JSON.stringify(transport)))
-const source=(await compile('./store.ts')).replace("'zustand'",JSON.stringify(import.meta.resolve('zustand'))).replace("'./modelCatalog'",JSON.stringify(catalog)).replace("'./providerCatalogSync'",JSON.stringify(sync)).replace("'./providerTransport'",JSON.stringify(transport)).replace("'./jimengCli'",JSON.stringify(cli))
+const source=(await compile('./store.ts')).replace("'zustand'",JSON.stringify(import.meta.resolve('zustand'))).replace("'./modelCatalog'",JSON.stringify(catalog)).replace("'./providerCatalogSync'",JSON.stringify(sync)).replace("'./providerTransport'",JSON.stringify(transport)).replace("'./jimengCli'",JSON.stringify(cli)).replace("'./hfsyVideoFamilies'",JSON.stringify(families))
 let instance=0
 const memory=entries=>{const values=new Map(entries);return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)}}
 test('private desktop seeds only managed HFSY models and persists choices without a credential',async t=>{
@@ -21,11 +23,11 @@ test('private desktop seeds only managed HFSY models and persists choices withou
  const settings=store.getState().apiSettings
  assert.equal(settings.connections.length,1);const connection=settings.connections[0]
  assert.equal(connection.id,'desktop-hfsy');assert.equal(connection.apiKey,'desktop-managed');assert.equal(connection.baseUrl,'https://www.hfsyapi.cn/v1')
- assert.ok(connection.models.some(model=>model.id==='seedream-5.5-2k'));assert.ok(connection.models.every(model=>model.metadata?.sourceUrl?.startsWith('https://www.hfsyapi.cn/pricing/model?name=')))
+ assert.ok(connection.models.some(model=>model.id==='seedream-5.5-2k'));assert.equal(connection.models.filter(model=>model.capability==='image').length,20);assert.ok(connection.models.every(model=>model.metadata?.sourceUrl?.startsWith('https://www.hfsyapi.cn/')))
  const next={...settings,connections:[{...connection,models:connection.models.map(model=>({...model,enabled:false}))}]}
  store.getState().saveApiSettings(next)
  const saved=JSON.parse(local.getItem('disy-desktop-models'))
- assert.equal(saved.connections[0].apiKey,undefined);assert.equal(saved.connections[0].balanceToken,undefined);assert.ok(saved.connections[0].models.every(model=>model.enabled===false))
+ assert.equal(saved.connections[0].apiKey,undefined);assert.equal(saved.connections[0].balanceToken,undefined);assert.ok(saved.connections[0].models.every(model=>model.enabled===Boolean(model.id==='video-upscale'||hfsyVideoVariant(model.id)||['text','audio','image'].includes(model.capability))))
 })
 async function setup(t,settings,secrets={}) {
   const local=memory([['disy-api-settings',JSON.stringify(settings)]])
@@ -78,4 +80,36 @@ test('original single-connection settings also discard retired endpoints and the
   const {store,session}=await setup(t,{baseUrl:'https://muse.ai/',model:'muse-chat'})
   assert.deepEqual(store.getState().apiSettings.connections,[])
   assert.equal(session.getItem('disy-api-secret'),null)
+})
+
+test('HFSY exclusions apply on load and save without excluding another provider',async t=>{
+  const ids=['Doubao-Seedance-2.0','Doubao-Seedance-2.0-fast','Doubao-Seedance-2.0-mini','Doubao-Seedance-2.5','sd-2.6-720','seedream-5.5-3k']
+  const entries=ids.map(id=>({id,name:id,capability:id.startsWith('seedream')?'image':'video',enabled:true}))
+  const connections=[{id:'hf',baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'mock',models:entries},{id:'other',baseUrl:'https://other.test/v1',apiKey:'mock',models:entries}]
+  const {store}=await setup(t,{connections})
+  for(const action of [()=>{},()=>store.getState().saveApiSettings({connections})]) {
+    action()
+    const saved=store.getState().apiSettings.connections
+    assert.deepEqual(saved.find(x=>x.id==='hf').models.map(x=>x.id),ids.slice(4))
+    assert.deepEqual(saved.find(x=>x.id==='other').models.map(x=>x.id),ids)
+  }
+})
+
+test('managed HFSY video switches survive save/reload while other providers and missing routes stay untouched',async t=>{
+ const entries=['sd-2-fast-480','kling-4.5-1080','minimax-h3'].map(id=>({id,name:id,capability:'video',enabled:false,manuallyEnabled:false}))
+ const connections=[{id:'hf',name:'HFSY',baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fixture-key',models:entries},{id:'native',name:'Other',baseUrl:'https://api.other.test/v1',apiKey:'other-key',models:entries}]
+ const {store,local,session}=await setup(t,{connections},{hf:'fixture-key',native:'other-key'})
+ const assertSettings=settings=>{
+  const hf=settings.connections.find(connection=>connection.id==='hf'),native=settings.connections.find(connection=>connection.id==='native')
+  assert.equal(hf.models.length,3);assert.ok(hf.models.every(model=>model.enabled&&model.manuallyEnabled===true))
+  assert.ok(native.models.every(model=>!model.enabled&&model.manuallyEnabled===false))
+  assert.equal(hf.models.some(model=>model.id==='sd-2-fast-720'),false)
+ }
+ assertSettings(store.getState().apiSettings)
+ store.getState().saveApiSettings({connections})
+ assertSettings(store.getState().apiSettings)
+ const {useDisyStore}=await import(data(source+`\n// managed reload ${instance++}`))
+ assertSettings(useDisyStore.getState().apiSettings)
+ assert.equal(local.getItem('disy-api-settings').includes('fixture-key'),false)
+ assert.ok(session.getItem('disy-api-secrets').includes('fixture-key'))
 })

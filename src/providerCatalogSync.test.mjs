@@ -7,8 +7,35 @@ const data = code => `data:text/javascript;base64,${Buffer.from(code).toString('
 const policy = data(await compile('./textModelPolicy.ts'))
 const catalogSource = data(await compile('./modelCatalog.ts'))
 const catalog = await import(catalogSource)
-const sync = await import(data((await compile('./providerCatalogSync.ts')).replace("'./textModelPolicy'", JSON.stringify(policy)).replaceAll("'./modelCatalog'", JSON.stringify(catalogSource))))
+const families=data((await compile('./hfsyVideoFamilies.ts')).replace("'./modelCatalog'",JSON.stringify(catalogSource)))
+const sync = await import(data((await compile('./providerCatalogSync.ts')).replace("'./textModelPolicy'", JSON.stringify(policy)).replaceAll("'./modelCatalog'", JSON.stringify(catalogSource)).replace("'./hfsyVideoFamilies'",JSON.stringify(families))))
 const model = (id, enabled = false, manuallyEnabled) => ({ id, name: id, enabled, manuallyEnabled, capability: 'text' })
+
+test('the complete regional snapshot lists twenty priced images and no unpriced image/video choices',()=>{
+ const images=catalog.reviewedHfsyModels().filter(x=>x.capability==='image')
+ assert.equal(images.length,20)
+ assert.ok(catalog.reviewedHfsyModels().filter(x=>['image','video'].includes(x.capability)).every(x=>x.metadata?.price))
+ for(const id of ['seedream-5.5','seedream-5.0-pro','mj_blend']) assert.equal(images.some(x=>x.id===id),false)
+ assert.equal(catalog.hfsyCatalogMetadata('gpt-image-2.6').price.amount,.02)
+ assert.equal(catalog.hfsyCatalogMetadata('nano-banana-3-8k').price.amount,.18)
+ assert.equal(catalog.listedImageCost(catalog.hfsyCatalogMetadata('seedream-5.5-2k'),3).label,'约 ¥0.60')
+ assert.equal(catalog.listedImageCost(catalog.hfsyCatalogMetadata('gpt-image-2.6'),4).label,'约 ¥0.08')
+ assert.equal(catalog.listedVideoCost(catalog.hfsyCatalogMetadata('sd-2.6-720'),10,2).label,'约 ¥7.00')
+ assert.equal(catalog.listedVideoCost(catalog.hfsyCatalogMetadata('sd-2.6-flash-720-fixed'),30,2).label,'约 ¥5.20')
+ assert.equal(catalog.listedImageCost(undefined,1),null)
+ assert.equal(catalog.listedImageCost(catalog.hfsyCatalogMetadata('seedream-5.5-2k'),0),null)
+ const old={id:'gpt-image-2.6',name:'GPT Image',enabled:true,capability:'image',metadata:{description:'old description without pricing'}}
+ assert.equal(sync.pruneHfsyCachedModels({baseUrl:'https://www.hfsyapi.cn/v1',models:[old]}).length,1)
+})
+
+test('reviewed catalog exposes all thirteen SD 2.6 variants and the three image tiers',()=>{
+ const rows=catalog.reviewedHfsyModels()
+ assert.equal(rows.filter(x=>x.id.startsWith('sd-2.6-')).length,13)
+ for(const id of ['seedream-5.5-1.5k','seedream-5.5-2k','seedream-5.5-3k']) assert.equal(rows.find(x=>x.id===id).capability,'image')
+ assert.equal(rows.some(x=>catalog.isExcludedHfsyModel(x.id)),false)
+ const cached=['Doubao-Seedance-2.0','Doubao-Seedance-2.0-fast','Doubao-Seedance-2.0-mini','Doubao-Seedance-2.5','sd-2.6-720','seedream-5.5-3k'].map(model)
+ assert.deepEqual(sync.pruneHfsyCachedModels({baseUrl:'https://www.hfsyapi.cn/v1',models:cached}).map(x=>x.id),['sd-2.6-720','seedream-5.5-3k'])
+})
 test('existing unchecked lists acquire mainstream defaults exactly as new catalogs do', () => {
   const models = sync.recommendCatalogModels([model('gpt-4o'),model('gpt-6.2-sol'),model('claude-sonnet-5-5'),model('deepseek-chat')])
   assert.deepEqual(models.filter(item => item.enabled).map(item => item.id), ['gpt-6.2-sol','claude-sonnet-5-5','deepseek-chat'])
@@ -55,11 +82,11 @@ test('new catalogs remove retired models rather than retaining stale entries', (
   assert.deepEqual(sync.mergeProviderCatalog([model('sd-2.5-flash-720',true)],[],()=>false,{allowEmpty:true}),[])
 })
 
-test('HFSY caches immediately lose price-page omissions even when a server relay returned them recently',()=>{
+test('HFSY caches retain documented images while pruning undocumented price-page omissions',()=>{
  const connection={baseUrl:'https://www.hfsyapi.cn/v1',modelsFetchedAt:'2026-12-08T00:00:00Z',models:[model('sd-2.5-flash-720',true),model('gpt-image-2.6-flare',true),model('sd-2.5-480-fixed',true)]}
- assert.deepEqual(sync.pruneHfsyCachedModels(connection).map(m=>m.id),['sd-2.5-480-fixed'])
+ assert.deepEqual(sync.pruneHfsyCachedModels(connection).map(m=>m.id),['gpt-image-2.6-flare','sd-2.5-480-fixed'])
  const current={...connection,modelsFetchedAt:'2026-12-18T00:00:00Z'}
- assert.deepEqual(sync.pruneHfsyCachedModels(current).map(m=>m.id),['sd-2.5-480-fixed'])
+ assert.deepEqual(sync.pruneHfsyCachedModels(current).map(m=>m.id),['gpt-image-2.6-flare','sd-2.5-480-fixed'])
  assert.equal(sync.pruneHfsyCachedModels({...connection,baseUrl:'https://api.openai.com/v1'}),connection.models)
 })
 
@@ -78,7 +105,7 @@ test('HFSY global pricing does not lose audio models or untagged NV variants', (
  const result=catalog.parseHfsyMarketplaceCatalog({success:true,data:[{...base,model_name:'sd-2.5-1080-nv'},{...base,model_name:'seed-audio-1.5',tags:'音频'},{...base,model_name:'Doubao-Seedance-2.5',tags:'视频',constraints:{video_resolution_options:['480p','1080p'],video_upload_limit:10}},{...base,model_name:'old-model',tags:'视频',retired:true}]})
  assert.equal(result.find(m=>m.id==='sd-2.5-1080-nv').capability,'video')
  assert.equal(result.find(m=>m.id==='seed-audio-1.5').capability,'audio')
- assert.deepEqual(result.find(m=>m.id==='Doubao-Seedance-2.5').metadata.limits.resolutions,['480p','1080p'])
+ assert.equal(result.some(m=>m.id==='Doubao-Seedance-2.5'),false)
  assert.equal(result.some(m=>m.id==='old-model'),false)
 })
 test('randomized sync deadlines stay within 48–72 hours', () => {
@@ -96,7 +123,7 @@ test('all catalog parsers exclude removed families by ID and display name withou
   assert.deepEqual(catalog.parseRemoteModelCatalog({data:{models:rows}}).map(x=>x.id).sort(),['Doubao-Seedance-2.0','wan-3.0-720'].sort())
   assert.deepEqual(catalog.parseRemoteModelCatalog(['muse_video','MUSE-chat','sd-2.5-720']).map(x=>x.id),['sd-2.5-720'])
   const marketplace=rows.map(({id,...rest})=>({model_name:id,...rest,tags:['视频'],enable_groups:['default'],supported_endpoint_types:['video']}))
-  assert.deepEqual(catalog.parseHfsyMarketplaceCatalog({success:true,data:marketplace}).map(x=>x.id).sort(),['Doubao-Seedance-2.0','wan-3.0-720'].sort())
+  assert.deepEqual(catalog.parseHfsyMarketplaceCatalog({success:true,data:marketplace}).map(x=>x.id),['wan-3.0-720'])
 })
 
 test('removed enabled models cannot return through recommendations or catalog refreshes', () => {
