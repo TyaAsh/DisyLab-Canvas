@@ -10,13 +10,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 const require=createRequire(import.meta.url)
 function compile(file,dependencies={}){
   const context={exports:{},require:name=>name in dependencies?dependencies[name]:require(name)}
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,context)
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL(file,import.meta.url),'utf8').replaceAll('import.meta.env.BASE_URL',JSON.stringify('/')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,context)
   return context.exports
 }
 const model=compile('./storyboardModel.ts')
 const thumbnail=compile('./VideoReferenceThumbnail.tsx',{'./localDb':{loadHistoryMedia:async()=>null}})
 const popover=compile('./useAnchoredPopover.ts')
-const select=compile('./skill-ui/AgentSelect.tsx',{'../useAnchoredPopover':popover})
+const vendorLogos=compile('./videoVendorLogos.tsx')
+const select=compile('./skill-ui/AgentSelect.tsx',{'../useAnchoredPopover':popover,'../videoVendorLogos':vendorLogos})
 const {StoryboardSequence}=compile('./StoryboardSequence.tsx',{'./storyboardModel':model,'./VideoReferenceThumbnail':thumbnail,'./skill-ui/AgentSelect':select})
 const noop=()=>{}
 const render=(shot,{videoSources=new Map(),availableIds=new Set(['original-image']),...extra}={})=>renderToStaticMarkup(React.createElement(StoryboardSequence,{
@@ -51,4 +52,14 @@ test('finished shots expose editing and continuation without unlocking or regene
   assert.match(html,/<button disabled="" title="打开现有剪辑器，保留原视频版本">剪辑<\/button>/)
   assert.match(html,/<button title="提取此镜尾帧，创建下一镜头草稿；确认后才生成">尾帧续拍<\/button>/)
   assert.doesNotMatch(html,/>生成此镜头<\/button>/)
+})
+
+test('vendor logos cover readable Meta names and SVG logo assets use the correct extension',()=>{
+ for(const [name,file] of [['Muse Video 2.0','meta.ico'],['Muse Video 2.0 · 编辑','meta.ico'],['Glm 5.3','glm.svg'],['Seed Audio 1.5','bytedance-seed.ico']]){const html=renderToStaticMarkup(React.createElement(vendorLogos.VideoVendorLogo,{name}));assert.ok(html.includes('/brands/'+file),name)}
+ assert.match(fs.readFileSync(new URL('../public/brands/glm.svg',import.meta.url),'utf8'),/<svg/)
+})
+
+const {WelcomeModelSelect}=compile('./WelcomeModelSelect.tsx',{'./skill-ui/AgentSelect':select})
+test('empty-canvas text, image and video pickers share brand groups, logos and model details',()=>{
+ for(const flags of [{},{image:true},{video:true}]){const html=renderToStaticMarkup(React.createElement(WelcomeModelSelect,{value:'hf::one',placeholder:'模型',options:[{key:'hf::one',name:'Muse Video 2.0',groupLabel:'Meta',description:'720P'}],onChange:noop,...flags}));assert.match(html,/is-video-family-menu/);assert.match(html,/Meta/);assert.match(html,/brands\/meta.ico/);assert.match(html,/720P/);assert.match(html,/data-width="392"/);assert.doesNotMatch(html,/welcome-model-menu/)}
 })

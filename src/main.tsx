@@ -26,6 +26,7 @@ import './ui-v3.css'
 import './light-theme.css'
 import './model-information.css'
 import './director-toolbox.css'
+import './hfsy-video.css'
 
 initializeMaterialAppearance()
 initializeColorAppearance()

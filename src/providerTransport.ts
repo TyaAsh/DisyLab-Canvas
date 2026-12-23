@@ -55,7 +55,7 @@ export function resolveDesktopProviderRequest(input: string | URL, init?: Reques
     const base = trustedBase(headers.get('x-disylab-hfsy-base'), 'https://apigo.hfsyapi.cn/v1', HFSY_HOSTS)
     const upstream = path.slice('/hfsy/'.length)
     if (upstream.startsWith('__root__/')) {
-      if (!['__root__/api/pricing', '__root__/api/status', '__root__/api/usage/token/', '__root__/api/usage/token/fund', '__root__/api/log/token'].includes(upstream) && !/^__root__\/pg\/creative-center\/(?:image|video)-upload$/.test(upstream)) throw new Error('不支持的 HFSY 根路径')
+      if (!['__root__/api/pricing', '__root__/api/status', '__root__/api/usage/token/', '__root__/api/usage/token/fund', '__root__/api/log/token', '__root__/dashboard/billing/usage', '__root__/dashboard/billing/subscription'].includes(upstream) && !/^__root__\/pg\/creative-center\/(?:image|video)-upload$/.test(upstream)) throw new Error('不支持的 HFSY 根路径')
       target = new URL(base.origin + '/' + upstream.slice('__root__/'.length) + url.search)
     } else target = new URL(base.origin + base.pathname.replace(/\/$/, '') + '/' + upstream.replace(/^v1(?:beta)?\//, '') + url.search)
   } else if (path.startsWith('/visionary/')) {

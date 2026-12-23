@@ -1,4 +1,7 @@
 import { AgentGenerationParameters } from './skill-ui/AgentGenerationParameters'
+import { groupHfsyImageOptions, hfsyImageFamily, groupVideoModelOptions, hfsyVideoVariant, type HfsyReferenceScope } from './hfsyVideoFamilies'
+import { listedVideoCost } from './modelCatalog'
+import { VideoVendorLogo } from './videoVendorLogos'
 import { isVideoRecreationSkill } from './skills/manifests/official/videoRecreation'
 import { VideoRecreationSkillGuide } from './skill-ui/VideoRecreationSkillGuide'
 import { AgentDirections } from './skill-ui/AgentDirections'
@@ -16,7 +19,7 @@ import { getIntlLocale, translateUi } from './i18n/core'
  * SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
  */
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { AGENT_VIDEO_WORKFLOWS, composerVideoInputIssue, composerVideoMode, normalizeComposerSettings, type ComposerParameterOptions, type VideoEditingOptions } from './agentComposer'
+import { AGENT_VIDEO_WORKFLOWS, composerVideoInputIssue, composerVideoMode, normalizeComposerSettings, type ComposerParameterOptions } from './agentComposer'
 import { videoFileType } from './videoReference'
 import { loadVideoThumbnailPoster, VideoReferenceThumbnail } from './VideoReferenceThumbnail'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -42,9 +45,9 @@ import type { FilmReview, FilmReviewAnswer } from './skills/filmProduction'
 import type { SkillManifest } from './skills/types'
 
 export type AgentModelOption = {
-  key: string; name: string; connectionName: string; description?: string; outputs?: readonly ImageOutput[]
+  key: string; name: string; connectionName: string; groupLabel?: string; description?: string; outputs?: readonly ImageOutput[]
   imageParameters?: { baseUrl: string; modelId: string; ratios: SelectOption[]; resolutions: SelectOption[]; qualities: SelectOption[]; maxReferences?: number }
-  videoParameters?: { baseUrl?:string;modelId?:string;ratios: SelectOption[]; resolutions: SelectOption[]; durations: SelectOption[]; modes?: Array<SelectOption & { detail?: string }>; editing?: VideoEditingOptions; audio?: {modelKey:string;limit?:number;detail:string} }
+  videoParameters?: ComposerParameterOptions & { durations: SelectOption[] }
 }
 export type AgentConversationOption = { id: string; title: string; updatedAt: string }
 
@@ -354,7 +357,7 @@ export function AgentPanel(props: Props) {
     : props.videoModels.find(model => model.key === props.videoModelKey)
   const mediaKind = composerMode === 'video' ? 'video' : 'image'
   const mediaModel = mediaKind === 'image' ? draftImageModel : draftVideoModel
-  const mediaModels = mediaKind === 'image' ? props.imageModels : props.videoModels
+  const mediaModels = mediaKind === 'image' ? groupHfsyImageOptions(props.imageModels,manualImageModelKey) : groupVideoModelOptions(props.videoModels,manualVideoModelKey)
   const parameterLockReason = mediaModels.length
     ? `请先在右侧选择${mediaKind === 'image' ? '生图' : '视频'}模型，再设置参数。比例、清晰度${mediaKind === 'video' ? '和时长' : '和画质'}的可选范围由模型决定。`
     : `当前没有可用的${mediaKind === 'image' ? '生图' : '视频'}模型，请先点击「配置模型」，添加并启用模型后再设置参数。`
@@ -362,9 +365,26 @@ export function AgentPanel(props: Props) {
     if (composerMenu === 'parameters' && !mediaModel) setComposerMenu(null)
   }, [composerMenu, mediaModel?.key])
   useEffect(() => { setParameterHelpOpen(false) }, [composerMode, mediaModel?.key])
-  const parameterOptions: ComposerParameterOptions = mediaKind === 'image'
+  const rawParameterOptions: ComposerParameterOptions = mediaKind === 'image'
     ? { ...(draftImageModel?.imageParameters ?? { ratios: props.aspectOptions, resolutions: props.resolutionOptions, qualities: props.detailOptions }), outputs: draftImageModel?.outputs }
     : draftVideoModel?.videoParameters ?? { ratios: props.videoAspectOptions, resolutions: props.videoResolutionOptions, durations: props.videoDurationOptions }
+  const selectHfsyVariant = (resolution: string, scope = rawParameterOptions.hfsyFamily?.scope) => {
+    const family = rawParameterOptions.hfsyFamily
+    const variant = family?.variants.find(variant => variant.resolution === resolution && variant.scope === scope && (variant.billing??'second')===(family?.billing??'second'))
+    if (!family || !variant) { setPromptError('当前连接没有这一清晰度和参考范围的组合。'); return }
+    const key = `${family.connectionId}::${variant.modelId}`
+    setManualVideoModelKey(key); props.onVideoModelChange(key)
+  }
+  const imageFamily=draftImageModel?.imageParameters&&hfsyImageFamily(draftImageModel.imageParameters.baseUrl,draftImageModel.imageParameters.modelId)
+  const parameterOptions: ComposerParameterOptions = mediaKind==='image'&&imageFamily ? {...rawParameterOptions,onResolutionChange:resolution=>{const id=imageFamily.variants.find(v=>(v.resolutions as readonly string[]).includes(resolution))?.id;const key=manualImageModelKey.split('::')[0]+'::'+id;if(!props.imageModels.some(m=>m.key===key)){setPromptError('当前连接没有此清晰度型号');return}setManualImageModelKey(key);props.onImageModelChange(key)}} : rawParameterOptions.hfsyFamily ? {
+    ...rawParameterOptions, hfsyBilling:{value:rawParameterOptions.hfsyFamily.billing??'second',onChange:billing=>{const variants=rawParameterOptions.hfsyFamily!.variants.filter(v=>(v.billing??'second')===billing);const target=variants.find(v=>v.resolution===videoDraft.resolution&&v.scope===rawParameterOptions.hfsyFamily!.scope)??variants[0];if(!target){setPromptError('当前连接没有这种计费型号');return}const key=rawParameterOptions.hfsyFamily!.connectionId+'::'+target.modelId;setManualVideoModelKey(key);props.onVideoModelChange(key);setVideoDraft(current=>({...current,resolution:target.resolution}))}}, onResolutionChange: resolution => selectHfsyVariant(resolution),
+    ...(rawParameterOptions.hfsyFamily.scope ? { hfsyReferences: {
+      value: rawParameterOptions.hfsyFamily.scope,
+      available: (['images-audio','with-video'] as HfsyReferenceScope[]).map(scope => ({scope,resolutions:rawParameterOptions.hfsyFamily!.variants.filter(variant=>variant.scope===scope&&(variant.billing??'second')===(rawParameterOptions.hfsyFamily!.billing??'second')).map(variant=>variant.resolution)})),
+      onChange: (scope:HfsyReferenceScope,resolution:string) => selectHfsyVariant(resolution,scope),
+    } } : {}),
+  } : rawParameterOptions
+  useEffect(()=>{const v=imageFamily?.variants.find(v=>v.id===draftImageModel?.imageParameters?.modelId);if(v)setImageDraft(current=>(v.resolutions as readonly string[]).includes(current.resolution??'')?current:{...current,resolution:v.resolutions[0]})},[draftImageModel?.key])
   const generationSettings = normalizeComposerSettings(mediaKind, mediaKind === 'image' ? imageDraft : videoDraft, parameterOptions)
   const patchGenerationSettings = (patch: Partial<NonNullable<AgentTurnOptions['generation']>>) => {
     setPromptError('')
@@ -1130,13 +1150,13 @@ export function AgentPanel(props: Props) {
           <summary>查看提示词和设置</summary>
         <div className="agent-image-plan-field agent-image-plan-model">
           <span>图像模型{plan.modelMention ? ' · 本轮指定' : ''}</span>
-          {plan.modelLocked ? <div className="agent-plan-locked-model"><ImagePlus size={15} /><span>{imageModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect variant="floating" ariaLabel="选择本次图像模型" disabled={disabled} value={imageModelAvailable ? imageModelKey : ''} placeholder="选择图像模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />} onChange={(key) => { const [imageConnectionId = '', imageModelId = ''] = key.split('::'); const chosen = props.imageModels.find((model) => model.key === key); props.onPlanChange(plan.id, { imageConnectionId, imageModelId, modelMention: chosen && { key, name: chosen.name } }) }} />}
+          {plan.modelLocked ? <div className="agent-plan-locked-model"><ImagePlus size={15} /><span>{imageModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect variant="floating" ariaLabel="选择本次图像模型" disabled={disabled} value={imageModelAvailable ? imageModelKey : ''} placeholder="选择图像模型" options={groupHfsyImageOptions(props.imageModels,props.imageModelKey).map((model) => ({ value: model.key, label: model.name, groupLabel: model.groupLabel ?? (model.videoParameters?.hfsyFamily ? hfsyVideoVariant(model.videoParameters.modelId ?? '')?.family.brand : undefined), detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />} onChange={(key) => { const [imageConnectionId = '', imageModelId = ''] = key.split('::'); const chosen = props.imageModels.find((model) => model.key === key); props.onPlanChange(plan.id, { imageConnectionId, imageModelId, modelMention: chosen && { key, name: chosen.name } }) }} />}
         </div>
         <label className="agent-image-plan-field"><span>提示词</span><textarea value={plan.prompt} disabled={disabled} onChange={(event) => props.onPlanChange(plan.id, { prompt: event.target.value })} aria-label="编辑图像方案提示词" /></label>
         {plan.status === 'ready' && <div className="agent-image-plan-specs" role="group" aria-label="确认本次生成规格">
           {plan.deliverableIndex === undefined && <div className="agent-image-plan-field"><span>生成张数</span><AgentSelect variant="floating" ariaLabel="生成张数" value={String(plan.count)} placeholder="张数" options={[1, 2, 3, 4].map((count) => ({ value: String(count), label: `${count} 张` }))} icon={null} onChange={(value) => props.onPlanChange(plan.id, { count: Number(value) })} /></div>}
           <div className="agent-image-plan-field"><span>画面比例</span><AgentSelect variant="floating" ariaLabel="画面比例" disabled={!imageModelAvailable} value={plan.aspectRatio || shown.aspectRatio || ''} placeholder="比例" options={parameters?.ratios ?? props.aspectOptions} icon={null} onChange={(aspectRatio) => props.onPlanChange(plan.id, { aspectRatio })} /></div>
-          {(parameters?.resolutions ?? props.resolutionOptions).length > 0 && <div className="agent-image-plan-field"><span>清晰度</span><AgentSelect variant="floating" ariaLabel="清晰度" disabled={!imageModelAvailable} value={plan.resolution || shown.resolution || ''} placeholder="清晰度" options={parameters?.resolutions ?? props.resolutionOptions} icon={null} onChange={(resolution) => props.onPlanChange(plan.id, { resolution })} /></div>}
+          {(parameters?.resolutions ?? props.resolutionOptions).length > 0 && <div className="agent-image-plan-field"><span>清晰度</span><AgentSelect variant="floating" ariaLabel="清晰度" disabled={!imageModelAvailable} value={plan.resolution || shown.resolution || ''} placeholder="清晰度" options={parameters?.resolutions ?? props.resolutionOptions} icon={null} onChange={(resolution) => {const family=parameters&&hfsyImageFamily(parameters.baseUrl,parameters.modelId);const id=family?.variants.find(v=>(v.resolutions as readonly string[]).includes(resolution))?.id;const key=plan.imageConnectionId+'::'+id;if(family&&!props.imageModels.some(m=>m.key===key)){setPromptError('当前连接没有此清晰度型号');return}props.onPlanChange(plan.id,{resolution,...(id?{imageModelId:id}:{})})}} /></div>}
           {(parameters?.qualities ?? props.detailOptions).length > 0 && <div className="agent-image-plan-field"><span>画质</span><AgentSelect variant="floating" ariaLabel="画质" disabled={!imageModelAvailable} value={plan.detail || shown.detail || ''} placeholder="画质" options={parameters?.qualities ?? props.detailOptions} icon={null} onChange={(detail) => props.onPlanChange(plan.id, { detail, requestedDetail: detail })} /></div>}
         </div>}
         {plan.status === 'ready' && imageModelAvailable && outputIntent.message && <p className={`image-output-hint ${outputIntent.blocked ? 'is-unsupported' : ''}`} role="status">{outputIntent.message}</p>}
@@ -1195,6 +1215,9 @@ export function AgentPanel(props: Props) {
       : (plan.references ?? []).map((reference) => ({ ...reference, kind: reference.kind ?? 'image' as const }))
     const videoModelKey = `${plan.videoConnectionId ?? ''}::${plan.videoModelId ?? ''}`
     const videoModel = props.videoModels.find((model) => model.key === videoModelKey)
+    const videoFamily = videoModel?.videoParameters?.hfsyFamily
+    const routeMatches = !videoFamily || videoFamily.variants.some(variant=>variant.modelId===plan.videoModelId&&variant.resolution===plan.resolution)
+    const videoCost = routeMatches && videoModel?.videoParameters?.price ? listedVideoCost({price:videoModel.videoParameters.price},plan.duration,plan.count) : null
     const videoModelAvailable = Boolean(videoModel)
     const referenceIssue = videoModelAvailable ? props.getVideoPlanIssue(plan) : undefined
     return <section className="agent-plan-card agent-video-plan-card is-ready" key={plan.id}>
@@ -1208,7 +1231,7 @@ export function AgentPanel(props: Props) {
       {!videoModelAvailable && !plan.modelLocked && <p className="mb-2 text-[11px] text-amber-300">原视频模型已不可用，请重新选择。</p>}
       <details className="agent-plan-advanced" open={videoModelAvailable ? undefined : true}>
         <summary>查看提示词和设置</summary>
-      <div className="mb-2 grid gap-1"><span className="text-[10px] text-[color:var(--muted)]">视频模型{plan.modelMention ? ' · 本轮指定' : ''}</span>{plan.modelLocked ? <div className="agent-plan-locked-model"><Film size={15} /><span>{videoModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect className="w-full" ariaLabel="选择本次视频模型" value={videoModelAvailable ? videoModelKey : ''} placeholder="选择视频模型" options={props.videoModels.map((model) => ({ value: model.key, label: `${model.name} · ${model.connectionName}`, brand: getModelBrand(model.name) }))} icon={<Film size={13} />} onChange={(key) => {
+      <div className="mb-2 grid gap-1"><span className="text-[10px] text-[color:var(--muted)]">视频模型{plan.modelMention ? ' · 本轮指定' : ''}</span>{plan.modelLocked ? <div className="agent-plan-locked-model"><Film size={15} /><span>{videoModel?.name ?? plan.modelMention?.name ?? '指定模型不可用'}</span><small>已指定</small></div> : <AgentSelect className="w-full" ariaLabel="选择本次视频模型" value={videoModelAvailable ? videoModelKey : ''} placeholder="选择视频模型" options={groupVideoModelOptions(props.videoModels,videoModelKey).map((model) => ({ value: model.key, label: `${model.name} · ${model.connectionName}`, brand: getModelBrand(model.name) }))} icon={<Film size={13} />} onChange={(key) => {
         const [videoConnectionId = '', videoModelId = ''] = key.split('::')
         const chosen = props.videoModels.find((model) => model.key === key)
         props.onVideoPlanChange(plan.id, {
@@ -1217,6 +1240,11 @@ export function AgentPanel(props: Props) {
       }} />}</div>
       <textarea value={plan.prompt} onChange={(event) => props.onVideoPlanChange(plan.id, { prompt: event.target.value })} aria-label="编辑视频方案提示词" />
       <div className="agent-video-plan-settings">
+        {videoFamily&&videoFamily.variants.some(v=>v.billing==='request')&&<div className="hfsy-plan-reference-scope" role="group" aria-label="方案计费方式">{(['second','request'] as const).map(billing=><button type="button" key={billing} className={(videoFamily.billing??'second')===billing?'is-selected':''} onClick={()=>{const variants=videoFamily.variants.filter(v=>(v.billing??'second')===billing);const target=variants.find(v=>v.resolution===plan.resolution&&v.scope===videoFamily.scope)??variants[0];if(target)props.onVideoPlanChange(plan.id,{videoModelId:target.modelId,videoConnectionId:videoFamily.connectionId,resolution:target.resolution})}}>{billing==='second'?'按秒计费':'按次计费'}</button>)}</div>}
+        {videoFamily?.scope && <div className="hfsy-plan-reference-scope" role="group" aria-label="方案参考范围">{(['images-audio','with-video'] as const).map(scope=>{
+          const variant=videoFamily.variants.find(variant=>variant.scope===scope&&variant.resolution===plan.resolution&&(variant.billing??'second')===(videoFamily.billing??'second'))
+          return <button type="button" key={scope} disabled={!variant} aria-pressed={scope===videoFamily.scope} className={scope===videoFamily.scope?'is-selected':''} onClick={()=>variant&&props.onVideoPlanChange(plan.id,{videoModelId:variant.modelId,videoConnectionId:videoFamily.connectionId})}>{scope==='images-audio'?'图片 / 音频':'含视频参考'}</button>
+        })}</div>}
         {!inheritsSource && <>
         <AgentSelect ariaLabel="视频比例" value={plan.aspectRatio} placeholder="比例" options={videoModel?.videoParameters?.ratios ?? props.videoAspectOptions} icon={<SlidersHorizontal size={13} />} onChange={(aspectRatio) => props.onVideoPlanChange(plan.id, { aspectRatio })} />
         <AgentSelect ariaLabel="视频清晰度" value={plan.resolution} placeholder="清晰度" options={videoModel?.videoParameters?.resolutions ?? props.videoResolutionOptions} icon={<SlidersHorizontal size={13} />} onChange={(resolution) => props.onVideoPlanChange(plan.id, { resolution })} />
@@ -1231,7 +1259,7 @@ export function AgentPanel(props: Props) {
         {(plan.invokedStylePresets?.length ? plan.invokedStylePresets : [{ id: 'legacy-video-style', name: '风格设定', keyword: plan.styleInvocationWord || '', references: plan.invokedStyleReferences ?? [] }]).map((preset) => <div className="agent-plan-invoked-style" key={preset.id}><span><Sparkles size={12} />{preset.name}{preset.keyword ? ` · ${preset.keyword}` : ''}</span><div>{preset.references.map((reference) => <img src={reference.url} alt={reference.name} title={reference.name} key={reference.id} />)}</div></div>)}
       </div>}
       {plan.reviewReason && plan.status === 'ready' && !plan.error && <p className="agent-image-plan-notice">{plan.reviewReason}</p>}{plan.error && <p className="agent-plan-error">{plan.error}</p>}
-      <footer className="agent-plan-actions"><button type="button" className="agent-plan-cancel" onClick={() => props.onCancelVideoPlan(plan.id)}>取消</button><button type="button" className="agent-plan-confirm" disabled={!videoModelAvailable || Boolean(referenceIssue) || !plan.prompt.trim()} title={referenceIssue ?? (videoModelAvailable ? '使用所选模型生成视频' : '请先选择可用的视频模型')} onClick={() => props.onConfirmVideoPlan(plan.id)}><Check size={15} />确认生成视频</button></footer>
+      <footer className="agent-plan-actions"><button type="button" className="agent-plan-cancel" onClick={() => props.onCancelVideoPlan(plan.id)}>取消</button>{videoCost && <span className="agent-image-plan-confirm-note" title={videoCost.title}>预计 {videoCost.label.replace(/^约 /,'')}</span>}<button type="button" className="agent-plan-confirm" disabled={!videoModelAvailable || Boolean(referenceIssue) || !plan.prompt.trim()} title={referenceIssue ?? (videoModelAvailable ? '使用所选模型生成视频' : '请先选择可用的视频模型')} onClick={() => props.onConfirmVideoPlan(plan.id)}><Check size={15} />确认生成视频</button></footer>
     </section>
   }
   const renderTextPlan = (plan: AgentTextPlan) => {
@@ -1322,7 +1350,7 @@ export function AgentPanel(props: Props) {
         </div>
         <div className="agent-image-batch-model">
           <AgentSelect variant="floating" className="agent-batch-model-select" ariaLabel="为所选图片选择模型" disabled={busy || !selected.length} value={batchModelKey}
-            placeholder="为所选图片选择模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />}
+            placeholder="为所选图片选择模型" options={props.imageModels.map((model) => ({ value: model.key, label: model.name, groupLabel: model.groupLabel, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<ImagePlus size={14} />}
             onChange={(value) => setBatchModelKeys((current) => ({ ...current, [key]: value }))} />
           <button type="button" disabled={busy || !batchModelKey || !selected.length} onClick={() => {
             const model = props.imageModels.find(({ key }) => key === batchModelKey)
@@ -1747,9 +1775,9 @@ export function AgentPanel(props: Props) {
                   props.onVideoModelChange(automatic ? '' : props.videoModelKey || props.videoModels[0]?.key || '')
                 }} /></label>
                 <label className="agent-preferences-label">对话模型</label>
-                <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="对话模型" value={props.textModelKey} placeholder="选择对话模型" options={props.textModels.map(model => ({ value: model.key, label: model.name, brand: getModelBrand(model.name) }))} icon={<MessageCircle size={14} />} onChange={props.onTextModelChange} />
+                <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="对话模型" value={props.textModelKey} placeholder="选择对话模型" options={props.textModels.map(model => ({ value: model.key, label: model.name, groupLabel: model.groupLabel, brand: getModelBrand(model.name) }))} icon={<MessageCircle size={14} />} onChange={props.onTextModelChange} />
                 {composerMode === 'agent' ? <div className="agent-preferences-tabs" role="tablist" aria-label="生成模型类型">{['image', 'video'].map(tab => <button type="button" role="tab" aria-selected={preferenceTab === tab} key={tab} onClick={() => setPreferenceTab(tab)}>{tab === 'image' ? '图像' : '视频'}</button>)}</div> : <span className="agent-preferences-label">{composerMode === 'image' ? '图像模型' : '视频模型'}</span>}
-                {automaticModels ? <div className="agent-preferences-automatic"><Sparkles size={16} /><span>Agent 自动选择{preferenceTab === 'image' ? '图像' : '视频'}模型</span></div> : <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="生成模型偏好" value={preferenceTab === 'image' ? props.imageModelKey : props.videoModelKey} placeholder={(preferenceTab === 'image' ? props.imageModels : props.videoModels).length ? '请选择具体模型' : '暂无可用模型，请先配置'} disabled={!(preferenceTab === 'image' ? props.imageModels : props.videoModels).length} options={(preferenceTab === 'image' ? props.imageModels : props.videoModels).map(model => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<Sparkles size={14} />} onChange={preferenceTab === 'image' ? props.onImageModelChange : props.onVideoModelChange} />}
+                {automaticModels ? <div className="agent-preferences-automatic"><Sparkles size={16} /><span>Agent 自动选择{preferenceTab === 'image' ? '图像' : '视频'}模型</span></div> : <AgentSelect variant="floating" minMenuWidth={245} ariaLabel="生成模型偏好" value={preferenceTab === 'image' ? props.imageModelKey : props.videoModelKey} placeholder={(preferenceTab === 'image' ? props.imageModels : props.videoModels).length ? '请选择具体模型' : '暂无可用模型，请先配置'} disabled={!(preferenceTab === 'image' ? props.imageModels : props.videoModels).length} options={(preferenceTab === 'image' ? groupHfsyImageOptions(props.imageModels,props.imageModelKey) : groupVideoModelOptions(props.videoModels,props.videoModelKey)).map(model => ({ value: model.key, label: model.name, groupLabel: model.groupLabel ?? (model.videoParameters?.hfsyFamily ? hfsyVideoVariant(model.videoParameters.modelId ?? "")?.family.brand : undefined), detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))} icon={<Sparkles size={14} />} onChange={preferenceTab === 'image' ? props.onImageModelChange : props.onVideoModelChange} />}
                 <p>{automaticModels ? '由 Agent 根据任务选择模型，可在生成确认卡中调整。' : '使用你指定的模型，生成确认卡中不再切换模型。'}</p>
               </section>}
               </>}
@@ -1757,13 +1785,13 @@ export function AgentPanel(props: Props) {
             </div>
             <div className="agent-composer-actions" ref={mediaControlsRef}>
               {composerMode !== 'agent' && <>
-              {mediaModels.length ? <AgentSelect className="agent-composer-model" variant="floating" appearance="composer" menuAlign="end" minMenuWidth={280}
+              {mediaModels.length ? <AgentSelect className="agent-composer-model" variant="floating" appearance="composer" menuAlign="end" minMenuWidth={360}
                 ariaLabel={mediaKind === 'image' ? '生图模型' : '视频模型'}
                 value={mediaModel?.key ?? ''}
                 placeholder={mediaKind === 'image' ? '选择生图模型' : '选择视频模型'}
-                options={mediaModels.map(model => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), brand: getModelBrand(model.name) }))}
+                options={mediaModels.map(model => ({ value: model.key, label: model.name, detail: [model.connectionName, model.description].filter(Boolean).join(' · '), groupLabel: model.groupLabel ?? (model.videoParameters?.hfsyFamily ? hfsyVideoVariant(model.videoParameters.modelId ?? '')?.family.brand : undefined), brand: model.videoParameters?.hfsyFamily ? undefined : getModelBrand(model.name), icon: model.videoParameters?.hfsyFamily ? <VideoVendorLogo name={model.name}/> : undefined }))}
                 icon={mediaKind === 'image' ? <ImagePlus size={14}/> : <Film size={14}/>}
-                onChange={(key) => { (mediaKind === 'image' ? setManualImageModelKey : setManualVideoModelKey)(key); setPromptError('') }} />
+                onChange={(key) => { (mediaKind === 'image' ? setManualImageModelKey : setManualVideoModelKey)(key); if (mediaKind === 'video' && props.videoModels.find(model=>model.key===key)?.videoParameters?.hfsyFamily) props.onVideoModelChange(key); setPromptError('') }} />
                 : <button type="button" className="agent-configure-model" onClick={props.onOpenApiSettings}
                   title={`配置 API 并启用${mediaKind === 'image' ? '图像' : '视频'}模型`}><SlidersHorizontal size={14}/>配置模型</button>}
               </>}

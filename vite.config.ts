@@ -209,13 +209,15 @@ const apiYiMediaRelayPlugin: Plugin = {
           .replace(/^\/hfsy\/?/, '')
           .replace(/^\/+/, '')
         const rootCatalogRequest = request.method === 'GET' && rawPath === '__root__/api/pricing'
+        const rootAccountRequest = request.method === 'GET' && new Set(['__root__/api/usage/token/fund', '__root__/api/usage/token/', '__root__/api/log/token', '__root__/api/status', '__root__/dashboard/billing/usage', '__root__/dashboard/billing/subscription']).has(rawPath)
         const rootUploadRequest = request.method === 'POST' && /^__root__\/pg\/creative-center\/(image|video)-upload$/.test(rawPath)
-        if (rawPath.startsWith('__root__/') && !rootCatalogRequest && !rootUploadRequest) {
+        if (rawPath.startsWith('__root__/') && !rootCatalogRequest && !rootAccountRequest && !rootUploadRequest) {
           response.statusCode = 400
           response.end(JSON.stringify({ error: { message: '不支持的 HFSY 公共目录路径' } }))
           return
         }
-        const upstreamPath = rootCatalogRequest || rootUploadRequest ? rawPath.replace(/^__root__\//, '') : rawPath.replace(/^v1(?:beta)?\//i, '')
+        if (rootAccountRequest && rawPath !== '__root__/api/status' && !/^Bearer\s+\S+$/i.test(String(request.headers.authorization ?? ''))) { response.statusCode = 401; response.setHeader('Cache-Control', 'no-store'); response.end(JSON.stringify({ error: { message: '请先连接 HFSY API' } })); return }
+        const upstreamPath = rootCatalogRequest || rootAccountRequest || rootUploadRequest ? rawPath.replace(/^__root__\//, '') : rawPath.replace(/^v1(?:beta)?\//i, '')
         const headers = new Headers()
         for (const [name, value] of Object.entries(request.headers)) {
           if (['host', 'content-length', 'connection', 'cookie', 'x-disylab-hfsy-base'].includes(name.toLowerCase())) continue
@@ -223,11 +225,26 @@ const apiYiMediaRelayPlugin: Plugin = {
           else if (value) headers.set(name, value)
         }
         headers.set('Accept-Encoding', 'identity')
+        if (rootAccountRequest) {
+          // Account endpoints use bearer auth. Browser page origins/referrers
+          // are unrelated to this server-to-server request.
+          headers.delete('origin'); headers.delete('referer')
+          for (const name of [...headers.keys()]) if (name.startsWith('sec-fetch-')) headers.delete(name)
+        }
         const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await readBody(request)
-        const target = new URL(upstreamPath + requestTarget.search, rootCatalogRequest || rootUploadRequest ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
-        if (/^dashboard\/billing\//.test(upstreamPath)) response.setHeader('Cache-Control', 'no-store')
+        const target = new URL(upstreamPath + requestTarget.search, rootCatalogRequest || rootAccountRequest || rootUploadRequest ? `${base.origin}/` : `${base.origin}${base.pathname.replace(/\/$/, '')}/`)
+        if (rootAccountRequest || /^dashboard\/billing\//.test(upstreamPath)) response.setHeader('Cache-Control', 'no-store')
         const proxyAvailable = await localProxyIsAvailable()
-        const upstream = upstreamPath === 'files/image-upload' && request.method === 'POST'
+        const readDirectAccount = async () => {
+          try {
+            const result = await fetch(target, { method: 'GET', headers, signal: AbortSignal.timeout(12_000), redirect: 'manual' })
+            return { status: result.status, headers: Object.fromEntries(result.headers.entries()), body: Buffer.from(await result.arrayBuffer()) }
+          } catch (error) {
+            if (!proxyAvailable) throw error
+            return requestThroughLocalProxy(target, 'GET', headers, undefined, AbortSignal.timeout(12_000))
+          }
+        }
+        const upstream = rootAccountRequest ? await readDirectAccount() : upstreamPath === 'files/image-upload' && request.method === 'POST'
           ? await readMediaWithFallback(
             signal => fetch(target, { method: 'POST', headers, body, signal, redirect: 'error' }).then(async result => ({ status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer()) })),
             async signal => { if (!proxyAvailable) throw new Error('本地代理不可用'); return requestThroughLocalProxy(target, 'POST', headers, body, signal) },
@@ -243,6 +260,7 @@ const apiYiMediaRelayPlugin: Plugin = {
         response.statusCode = upstream.status
         response.setHeader('content-type', upstream.headers['content-type'] || 'application/json')
         response.setHeader('content-length', output.length)
+        if (upstream.headers['retry-after']) response.setHeader('Retry-After', upstream.headers['retry-after'])
         response.end(output)
       } catch (error) {
         response.statusCode = 502

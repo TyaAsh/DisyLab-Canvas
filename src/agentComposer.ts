@@ -1,4 +1,5 @@
 import type { AgentGenerationSettings } from './agent'
+import type { HfsyReferenceScope } from './hfsyVideoFamilies'
 
 type Choice = { value: string; label: string }
 type VideoMode = NonNullable<AgentGenerationSettings['generationMode']>
@@ -28,7 +29,7 @@ export function videoGenerationModes(rules: ModeRules, allowOmni = true, editing
     return allowOmni && !rules.exclusiveVideo
   })
 }
-export type ComposerParameterOptions = { baseUrl?:string;modelId?:string;ratios: Choice[]; resolutions: Choice[]; qualities?: Choice[]; outputs?: readonly import('./imageApi').ImageOutput[]; durations?: Choice[]; modes?: Array<Choice & { detail?: string }>; editing?: VideoEditingOptions; audio?: {modelKey:string;limit?:number;detail:string} }
+export type ComposerParameterOptions = { baseUrl?:string;modelId?:string;ratios: Choice[]; resolutions: Choice[]; qualities?: Choice[]; outputs?: readonly import('./imageApi').ImageOutput[]; durations?: Choice[]; modes?: Array<Choice & { detail?: string }>; editing?: VideoEditingOptions; audio?: {modelKey:string;limit?:number;detail:string}; price?:import('./modelCatalog').ModelMetadata['price']; hfsyFamily?:{connectionId:string;scope?:HfsyReferenceScope;billing?:'second'|'request';variants:Array<{modelId:string;resolution:string;scope?:HfsyReferenceScope;billing?:'second'|'request'}>}; hfsyReferences?: { value: HfsyReferenceScope; available: Array<{scope:HfsyReferenceScope;resolutions:string[]}>; onChange: (scope:HfsyReferenceScope,resolution:string)=>void }; hfsyBilling?:{value:'second'|'request';onChange:(value:'second'|'request')=>void};onResolutionChange?: (resolution:string)=>void }
 
 export const AGENT_VIDEO_WORKFLOWS = [
   { value: 'generate', label: '参考图/视频', detail: '可直接用文字生成，也可添加图片或视频参考主体、风格和运镜；这会生成新片。只有首帧能力的模型会将单张图片作为开头。' },
@@ -50,6 +51,7 @@ export function composerVideoMode(settings: AgentGenerationSettings, options: Co
 
 export function composerVideoInputIssue(settings: AgentGenerationSettings, options: ComposerParameterOptions, images: number, videos: number) {
   const mode = composerVideoMode(settings, options, images, videos)
+  if (videos && options.hfsyFamily?.scope === 'images-audio') return '当前参考范围不接收视频，请切换到“含视频参考”，或移除参考视频。'
   if (mode === 'edit' && !options.editing?.supported) return options.editing?.detail ?? '当前模型尚未接通视频编辑，请更换模型。'
   if (mode === 'frames' && !options.modes?.some(option => option.value === 'frames')) return '当前模型不支持首尾帧，请更换模型或选择「参考图/视频」。'
   const hasAudio=Boolean(settings.referenceAudioLinks?.trim())
