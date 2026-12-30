@@ -2,6 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Check, Copy, Download, Plug } from 'lucide-react'
 import type { useMcpConnection } from './useMcpConnection'
 import { createMcpConnectionMessage } from './mcpPairing'
+import { translateUi } from './i18n/core'
+import { useLocale } from './i18n/react'
 import './mcp-connection.css'
 
 const examples = ['看看当前画布，解释节点之间的关系。', '添加三张产品场景图节点，先写提示词，不生成。', '生成第二个图片节点，完成后把原图取回给我。', '添加一个产品展示视频节点，先写镜头和动作提示词，不生成。', '把这张图片连到视频节点，按已启用模型支持的规格生成，完成后把视频文件取回给我。']
@@ -53,13 +55,14 @@ function NativeMcpPanel({ connection, projectName }: { connection: ReturnType<ty
 }
 
 export function McpConnectionIndicator({ connection, projectId, onOpen }: { connection: ReturnType<typeof useMcpConnection>; projectId: string; onOpen: () => void }) {
+  useLocale()
   if (!connection.session && !connection.ticket && !connection.hasConnectionHistory) return null
   const otherProject = !!connection.session && connection.session.projectId !== projectId
   const connected = !!connection.session && connection.status === '已连接'
   const status = connection.session ? connected && otherProject ? '已连接其他项目' : connection.status : connection.ticket ? '待授权' : '未连接'
-  const permissions = connection.session ? ['读取', ...(connection.session.write ? ['修改'] : []), ...(connection.session.generate ? ['生成'] : [])].join('、') : ''
-  const detail = connection.session ? `授权项目：${connection.session.projectName}；权限：${permissions}${otherProject ? '。当前画布不在授权项目中' : ''}` : '点击打开 MCP 连接设置'
-  return <button type="button" className={`floating-chrome mcp-connection-indicator ${connected && !otherProject ? 'is-connected' : connection.session || connection.ticket ? 'is-attention' : ''}`} aria-label={`MCP ${status}，点击管理连接`} title={`${detail}。点击管理连接`} onClick={onOpen}><span className="mcp-indicator-dot" aria-hidden="true"/><Plug size={13} aria-hidden="true"/><span role="status">MCP {status}</span></button>
+  const permissions = connection.session ? ['读取', ...(connection.session.write ? ['修改'] : []), ...(connection.session.generate ? ['生成'] : [])].map(value => translateUi(value)).join(' / ') : ''
+  const detail = translateUi(connection.session ? `授权项目：${connection.session.projectName}；权限：${permissions}${otherProject ? translateUi('。当前画布不在授权项目中') : ''}` : '点击打开 MCP 连接设置')
+  return <button type="button" className={`floating-chrome mcp-connection-indicator ${connected && !otherProject ? 'is-connected' : connection.session || connection.ticket ? 'is-attention' : ''}`} aria-label={`MCP ${translateUi(status)}，点击管理连接`} title={`${detail}。点击管理连接`} onClick={onOpen}><span className="mcp-indicator-dot" aria-hidden="true"/><Plug size={13} aria-hidden="true"/><span role="status">MCP {status}</span></button>
 }
 
 export function McpCopyButton({ value, label, children, showLabel = false }: { value: string; label: string; children?: ReactNode; showLabel?: boolean }) {
@@ -90,7 +93,7 @@ export function McpConnectionPanel(props: { connection: ReturnType<typeof useMcp
   return props.connection.native ? <NativeMcpPanel {...props}/> : <WebMcpPanel {...props}/>
 }
 function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeof useMcpConnection>; projectName: string }) {
-  const firstMessage = createMcpConnectionMessage(window.location.origin)
+  const firstMessage = translateUi(createMcpConnectionMessage(window.location.origin), useLocale())
   const [client, setClient] = useState<McpClient>('codex')
   const selected = clients.find(row => row.id === client)!
   const [linkValue, setLinkValue] = useState(''), [linkError, setLinkError] = useState('')
@@ -108,7 +111,7 @@ function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeo
     <div className="mcp-connection-status" role="status"><span className={connection.status === '已连接' ? 'is-connected' : ''}/><strong>{connection.status}</strong><small>{connection.session?.projectName || `当前项目：${projectName}`}</small>{connection.session && <button type="button" className="image-option-chip" onClick={connection.disconnect}>断开连接</button>}</div>
     <p className="mcp-intro">选择你使用的 AI 助手。连接后，在对话里操作画布、生成内容并取回素材。</p>
     <ClientPicker value={client} onChange={value => { setClient(value); setNotice('') }}/>
-    <div className="mcp-quick-start"><h3>在当前浏览器连接 {selected.name}</h3><p>线上网页也能连接，但需要在同一台电脑运行本地 MCP 服务；只打开网站还不能直接连接。</p><div className="mcp-quick-step"><span>1</span><div><strong>首次配置本地服务</strong><p>在本机 DisyLab 源码目录运行此命令。已配置过可跳过。</p><div className="mcp-code-row"><code>{selected.install}</code><McpCopyButton value={selected.install} label="复制首次配置命令"/></div></div></div><div className="mcp-quick-step"><span>2</span><div><strong>在 {selected.name} 新建对话并发送</strong><div className="mcp-code-row"><code>连接当前 DisyLab 项目，先不要生成。</code><McpCopyButton value={firstMessage} label="复制连接指令"/></div></div></div><div className="mcp-quick-step"><span>3</span><div><strong>点击 {selected.name} 回复中的链接</strong><p>链接会带你回到 DisyLab，确认当前项目权限后完成连接。<b>刷新当前网页不会连接。</b>如果链接在另一个浏览器打开，用下方“在当前浏览器连接”粘贴完整链接。</p></div></div></div>
+    <div className="mcp-quick-start"><h3>{`在当前浏览器连接 ${selected.name}`}</h3><p>线上网页也能连接，但需要在同一台电脑运行本地 MCP 服务；只打开网站还不能直接连接。</p><div className="mcp-quick-step"><span>1</span><div><strong>首次配置本地服务</strong><p>在本机 DisyLab 源码目录运行此命令。已配置过可跳过。</p><div className="mcp-code-row"><code>{selected.install}</code><McpCopyButton value={selected.install} label="复制首次配置命令"/></div></div></div><div className="mcp-quick-step"><span>2</span><div><strong>{`在 ${selected.name} 新建对话并发送`}</strong><div className="mcp-code-row"><code>连接当前 DisyLab 项目，先不要生成。</code><McpCopyButton value={firstMessage} label="复制连接指令"/></div></div></div><div className="mcp-quick-step"><span>3</span><div><strong>{`点击 ${selected.name} 回复中的链接`}</strong><p>链接会带你回到 DisyLab，确认当前项目权限后完成连接。<b>刷新当前网页不会连接。</b>如果链接在另一个浏览器打开，用下方“在当前浏览器连接”粘贴完整链接。</p></div></div></div>
     <details className="mcp-browser-help"><summary>链接在别的浏览器打开了？</summary><form className="mcp-link-receiver" onSubmit={event => { event.preventDefault(); try { connection.receiveLink(linkValue); setLinkValue(''); setLinkError('') } catch (error) { setLinkError(error instanceof Error ? error.message : '无法识别连接链接') } }}>
       <label htmlFor="mcp-connection-link">在当前浏览器连接</label>
       <p>链接在其他浏览器打开了？把 AI 助手返回的完整链接粘贴到这里，在当前画布确认授权。Edge、Chrome 都可以，无需浏览器扩展。</p>

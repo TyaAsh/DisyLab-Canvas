@@ -4,6 +4,7 @@ import test from 'node:test'
 import ts from 'typescript'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { extractUiStrings } from '../../scripts/extract-ui-locales.mjs'
 
 const catalog=JSON.parse(await readFile(new URL('../locales/en.json',import.meta.url),'utf8'))
 const compile=async file=>ts.transpileModule(await readFile(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
@@ -16,13 +17,39 @@ const runtime=await import(data((await compile('./jsx-runtime.ts')).replaceAll("
 const render=(element,locale='en')=>{core.setLocale(locale);return renderToStaticMarkup(createElement(LanguageProvider,null,element))}
 
 test('English catalog covers the extracted source inventory without losing template parameters',async()=>{
- const sources=JSON.parse(await readFile(new URL('../locales/source-keys.json',import.meta.url),'utf8'))
+ const sources=extractUiStrings(new URL('../',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1')).map(row=>row.zh)
  const slots=s=>[...s.matchAll(/\{(\d+)\}/g)].map(x=>x[1]).sort()
  for(const zh of sources)assert.ok(catalog[zh],zh)
  for(const [source,target]of Object.entries(catalog)){
   assert.ok(target.trim(),source);assert.equal(/[\u3400-\u9fff]/.test(target),false,source)
   assert.deepEqual(slots(target),slots(source),source)
  }
+})
+
+test('new settings, audio, document and model labels are translated as complete UI text',()=>{
+ for(const text of ['MCP 连接','余额与用量','模型成功率','暂不可用','未连接','配音 / 音乐 / 音效','文档参考','PDF / TXT / Markdown，解析为文本节点','连接当前 DisyLab 项目，先不要生成。','连接 Codex、Grok Build 和 WorkBuddy，在对话中操作画布。']){
+  assert.doesNotMatch(core.translateUi(text,'en'),/[\u3400-\u9fff]/u,text)
+ }
+ for(const text of ['1K / 2K / 4K · 最多 10 张参考图 · 透明背景 · ¥0.08 / 次','1.5K / 2K / 3K · ¥0.10 起/张','全能参考 · 16:9 · 4秒 · 480p','约 ¥1.00','约 ¥0.20–0.50']){
+  assert.doesNotMatch(core.translateUi(text,'en'),/[\u3400-\u9fff]/u,text)
+ }
+ assert.equal(core.translateUi('约 ¥0.90','en'),'Approx. ¥0.90')
+ assert.equal(core.translateUi('¥0.10 起/张','en'),'From ¥0.10 / image')
+ assert.equal(core.translateUi('搜索Text模型','en'),'Search Text models')
+})
+
+test('translated settings stay readable across language switches and user text remains verbatim',()=>{
+ const panel=()=>runtime.jsx('section',{children:[runtime.jsx('h2',{children:'余额与用量'}),runtime.jsx('p',{children:'模型成功率'}),runtime.jsx('p',{children:'约 ¥1.00'}),createElement(OriginalText,null,runtime.jsx('span',{children:'我的品牌 · 2 张'}))]})
+ const english=render(panel(),'en');assert.doesNotMatch(english.replace('我的品牌 · 2 张',''),/[\u3400-\u9fff]/u)
+ const traditional=render(panel(),'zh-TW');assert.match(traditional,/餘額與用量/);assert.match(traditional,/模型成功率/)
+ const simplified=render(panel(),'zh-CN');assert.match(simplified,/余额与用量/)
+ assert.match(english,/我的品牌 · 2 张/)
+})
+
+test('fragment labels localize inside summaries and respect original content boundaries',()=>{
+ const summary=()=>runtime.jsx('span',{children:runtime.jsxs(runtime.Fragment,{children:['16:9 · ',4,'秒 · ','480p']})})
+ assert.match(render(summary()),/16:9 · 4 sec · 480p/)
+ assert.match(render(createElement(OriginalText,null,summary())),/16:9 · 4秒 · 480p/)
 })
 test('English exact strings and dynamic UI templates translate while embedded names survive',()=>{
  assert.equal(core.translateUi('资产库','en'),'Asset library')

@@ -1,9 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { fileURLToPath } from 'node:url'
+export function extractUiStrings(directory = 'src') {
 const sources=[]
-const walk=dir=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(!['locales','i18n'].includes(entry.name))walk(file)}else if(/\.tsx?$/.test(file)&&!file.endsWith('.d.ts'))sources.push(file)}}
-walk('src')
+const walk=dir=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(entry.name!=='locales')walk(file)}else if(/\.tsx?$/.test(file)&&!file.endsWith('.d.ts')&&(!file.includes(`${path.sep}i18n${path.sep}`)||entry.name==='LanguageSettings.tsx'))sources.push(file)}}
+walk(directory)
 const entries=new Map()
 for(const filename of sources){
  const source=fs.readFileSync(filename,'utf8'),file=ts.createSourceFile(filename,source,ts.ScriptTarget.Latest,true)
@@ -22,6 +24,12 @@ for(const filename of sources){
  visit(file)
 }
 const rows=[...entries].map(([zh,locations])=>({zh,locations})).sort((a,b)=>a.zh.localeCompare(b.zh,'zh-CN'))
+return rows
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const rows = extractUiStrings()
 fs.mkdirSync('artifacts/localization-audit',{recursive:true})
 fs.writeFileSync('artifacts/localization-audit/source-strings.json',JSON.stringify(rows,null,2))
-console.log(JSON.stringify({files:sources.length,strings:rows.length,short:rows.filter(x=>x.zh.length<=35).length,characters:rows.reduce((sum,x)=>sum+x.zh.length,0)}))
+fs.writeFileSync('src/locales/source-keys.json',JSON.stringify(rows.map(row=>row.zh),null,2)+'\n')
+console.log(JSON.stringify({strings:rows.length,short:rows.filter(x=>x.zh.length<=35).length,characters:rows.reduce((sum,x)=>sum+x.zh.length,0)}))
+}

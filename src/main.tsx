@@ -27,6 +27,7 @@ import './light-theme.css'
 import './model-information.css'
 import './director-toolbox.css'
 import './hfsy-video.css'
+import './editor-responsive.css'
 
 initializeMaterialAppearance()
 initializeColorAppearance()

@@ -21,15 +21,31 @@ const cache = new Map<string, string>()
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // A template must contain a meaningful UI phrase. Do not match arbitrary names
 // against broad fragments such as “{0}的{1}”.
-const patterns = Object.entries(catalog).filter(([key]) => /\{\d+\}/.test(key) && (key.replace(/\{\d+\}/g, '').match(/[\u3400-\u9fff]/g)?.length ?? 0) >= 2).map(([source, target]) => {
+const numericPriceTemplate = /^约 ¥\{0\}(?:–\{1\})?$/
+const patterns = Object.entries(catalog).filter(([key]) => /\{\d+\}/.test(key) && ((key.replace(/\{\d+\}/g, '').match(/[\u3400-\u9fff]/g)?.length ?? 0) >= 2 || numericPriceTemplate.test(key))).map(([source, target]) => {
   const slots: number[] = [], parts: string[] = []
   let end = 0
   for (const match of source.matchAll(/\{(\d+)\}/g)) {
-    parts.push(escape(source.slice(end, match.index)), '(.*?)'); slots.push(Number(match[1])); end = match.index! + match[0].length
+    parts.push(escape(source.slice(end, match.index)), numericPriceTemplate.test(source) ? '([\\d,.]+)' : '(.*?)'); slots.push(Number(match[1])); end = match.index! + match[0].length
   }
   parts.push(escape(source.slice(end)))
   return { source, target, slots, expression: new RegExp(`^${parts.join('')}$`, 's') }
 }).sort((left, right) => right.source.replace(/\{\d+\}/g, '').length - left.source.replace(/\{\d+\}/g, '').length)
+
+const displayUnits: Record<string, string> = { '张':'image', '图':'image', '条':'item', '秒':'sec', '个':'item', '项':'item', '段':'clip', '页':'page', '视频':'video', '音频':'audio clip', '字符':'character' }
+const priceUnits: Record<string, string> = { '张':'image', '次':'request', '条':'clip', '秒':'sec', '千字符':'1,000 characters' }
+function translateEnglishSummary(source: string): string | undefined {
+  const price = /^(约\s*)?([¥￥$€])\s*([\d,.]+(?:–[\d,.]+)?)\s*(起)?\s*(?:\/\s*(张|次|条|秒|千字符))?$/.exec(source)
+  if (price) return `${price[1] ? 'Approx. ' : ''}${price[4] ? 'From ' : ''}${price[2]}${price[3]}${price[5] ? ` / ${priceUnits[price[5]]}` : ''}`
+  const count = /^(\d+(?:\.\d+)?(?:(?:–|-)\d+(?:\.\d+)?)?)\s*(张|图|条|秒|个|项|段|页|视频|音频|字符)$/.exec(source)
+  if (count) return `${count[1]} ${displayUnits[count[2]]}${count[1] === '1' || count[2] === '秒' ? '' : 's'}`
+  // These are product-generated summary separators, not arbitrary words inside names.
+  const parts = source.split(/( · | \| | \/ |\n)/)
+  if (parts.length > 1) {
+    const result = parts.map((part, index) => index % 2 ? part : translateUi(part, 'en')).join('')
+    if (result !== source) return result
+  }
+}
 
 export const getLocale = () => locale
 export const subscribeLocale = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
@@ -58,6 +74,7 @@ export function translateUi(source: string, language: Locale = locale): string {
   if (language === 'zh-TW') output = traditional(source).replaceAll('引數', '參數')
   else {
     output = catalog[normalized]
+    if (output === undefined) output = translateEnglishSummary(source.trim())
     if (output === undefined) for (const pattern of patterns) {
       const matches = pattern.expression.exec(normalized)
       if (!matches) continue
@@ -66,13 +83,6 @@ export function translateUi(source: string, language: Locale = locale): string {
       break
     }
     if (output !== undefined) output = (source.match(/^\s*/)?.[0] ?? '') + output + (source.match(/\s*$/)?.[0] ?? '')
-  }
-  // Summaries assembled from several expressions have no single literal key.
-  // Translate numeric display units without touching embedded reference names.
-  if (language === 'en' && output === undefined) {
-    const units: Record<string, string> = { '张':'image', '条':'item', '秒':'sec', '个':'item', '项':'item', '段':'clip', '页':'page' }
-    const summary = source.replace(/(\d+)\s*(张|条|秒|个|项|段|页)(?=$|\s*[·/])/g, (_, count, unit) => `${count} ${units[unit]}${Number(count) === 1 || unit === '秒' ? '' : 's'}`)
-    if (summary !== source) output = summary
   }
   const result = output ?? source
   if (cache.size > 15000) cache.clear()

@@ -1,3 +1,4 @@
+import { PromptOptimizeModelPicker } from './PromptOptimizeModelPicker'
 import { WelcomeModelSelect, type WelcomeModelChoice } from './WelcomeModelSelect'
 import { availableCanvasPosition, creationCandidatePositions, storyboardPanelPlacement } from './creationLayout'
 import { VideoRecreationDialog, type VideoRecreationHandle } from './VideoRecreationDialog'
@@ -2875,7 +2876,7 @@ const NodeCard = memo(function NodeCard({
         type="target"
         position={Position.Left}
         className="handle handle-target node-extension"
-        title="引用该节点生成"
+        title={translateUi('引用该节点生成')}
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
@@ -2890,7 +2891,7 @@ const NodeCard = memo(function NodeCard({
         type="source"
         position={Position.Right}
         className="handle handle-source node-extension"
-        title="引用该节点生成"
+        title={translateUi('引用该节点生成')}
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
@@ -3354,9 +3355,9 @@ function App() {
   const hfsyAccountConnection = hfsyAccountConnections.find(connection => connection.id === hfsyAccountConnectionId) ?? hfsyAccountConnections[0]
   const hfsyBalance = useHfsyBalance(hfsyAccountConnection)
   const hfsyBalanceLabel = hfsyAccountConnection ? hfsyBalance.balance
-    ? `${hfsyBalance.balance.stale ? '上次余额' : '余额'} ¥${hfsyBalance.balance.amount.toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    : hfsyBalance.error ? '余额暂不可用' : '余额查询中…' : null
-  const hfsyBalanceTitle = hfsyAccountConnection ? `${hfsyAccountConnection.name} · ${hfsyBalanceLabel}。点击查看余额、用量和使用日志${hfsyBalance.error ? `。${hfsyBalance.error}` : ''}${hfsyBalance.balance ? `。更新于 ${new Date(hfsyBalance.balance.updatedAt).toLocaleTimeString(getIntlLocale())}` : ''}` : undefined
+    ? `${translateUi(hfsyBalance.balance.stale ? '上次余额' : '余额')} ¥${hfsyBalance.balance.amount.toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : hfsyBalance.error ? translateUi('余额暂不可用') : translateUi('余额查询中…') : null
+  const hfsyBalanceTitle = hfsyAccountConnection ? `${hfsyAccountConnection.name} · ${hfsyBalanceLabel}。点击查看余额、用量和使用日志${hfsyBalance.error ? `。${translateUi(hfsyBalance.error)}` : ''}${hfsyBalance.balance ? translateUi(`。更新于 ${new Date(hfsyBalance.balance.updatedAt).toLocaleTimeString(getIntlLocale())}`) : ''}` : undefined
   useLayoutEffect(() => { if (!hfsyAccountConnection && apiSettingsView === 'account') setApiSettingsView('api') }, [hfsyAccountConnection, apiSettingsView])
 
   useEffect(() => {
@@ -10767,27 +10768,8 @@ function App() {
         {loading ? <LoaderCircle className="is-spinning" size={14} /> : <WandSparkles size={14} />}
         <span>优化</span>
       </button>
-      <button
-        type="button"
-        className={`prompt-optimize-model-trigger ${optimizeModelMenuNodeId === nodeId ? 'is-open' : ''}`}
-        title={effectiveOptimizeTextModel ? `优化模型：${formatModelDisplayName(effectiveOptimizeTextModel.model.name)}` : '选择优化文本模型'}
-        aria-label="选择优化文本模型"
-        aria-expanded={optimizeModelMenuNodeId === nodeId}
-        onClick={() => setOptimizeModelMenuNodeId((current) => current === nodeId ? null : nodeId)}
-      ><ChevronDown size={12} /></button>
-      {optimizeModelMenuNodeId === nodeId && <div className="prompt-optimize-model-menu">
-        <header><span>优化文本模型</span><small>{enabledTextModels.length} 个可用</small></header>
-        {enabledTextModels.map(({ connection, model }) => {
-          const key = `${connection.id}::${model.id}`
-          const selected = effectiveOptimizeTextModel?.connection.id === connection.id && effectiveOptimizeTextModel.model.id === model.id
-          return <button type="button" className={selected ? 'is-selected' : ''} key={key} onClick={() => { setOptimizeTextModelKey(key); setOptimizeModelMenuNodeId(null) }}>
-            <ModelBrandBadge name={formatModelDisplayName(model.name)} />
-            <span><strong>{formatModelDisplayName(model.name)}</strong><small>{connection.name}</small></span>
-            {selected && <Check size={13} />}
-          </button>
-        })}
-        {!enabledTextModels.length && <button type="button" className="is-empty" onClick={() => { setOptimizeModelMenuNodeId(null); openApiSettings() }}><Settings2 size={13} /><span>配置文本模型</span></button>}
-      </div>}
+      <PromptOptimizeModelPicker choices={enabledTextModels} selectedKey={effectiveOptimizeTextModel ? effectiveOptimizeTextModel.connection.id+'::'+effectiveOptimizeTextModel.model.id : ''} open={optimizeModelMenuNodeId === nodeId} onOpenChange={open => setOptimizeModelMenuNodeId(open ? nodeId : null)} onSelect={setOptimizeTextModelKey} onConfigure={() => { setOptimizeModelMenuNodeId(null); openApiSettings() }} formatName={formatModelDisplayName} badge={name => <ModelBrandBadge name={name}/>}/>
+
     </div>
   }
 

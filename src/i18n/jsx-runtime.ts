@@ -47,7 +47,7 @@ function localizedType(type: ElementType) {
 }
 
 export function jsx(type: ElementType, props: Record<string, unknown>, key?: string) {
-  // Component props may carry business data. Only DOM and motion surfaces localize visible text.
-  return reactJsx(typeof type === 'string' || isMotionComponent(type) ? localizedType(type) : type, props, key)
+  // Fragments can contain raw labels too; component business props stay untouched.
+  return reactJsx(typeof type === 'string' || type === Fragment || isMotionComponent(type) ? localizedType(type) : type, props, key)
 }
 export const jsxs = jsx
