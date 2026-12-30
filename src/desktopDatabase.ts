@@ -31,7 +31,9 @@ export function createDesktopDatabase(storage: NativeBackend = backend) {
     private overlay = new Map<string, Map<string, unknown>>()
     private cleared = new Set<string>()
     readonly metadataOnly: boolean
+    readonly objectStoreNames: string[] & { contains: (name: string) => boolean }
     constructor(private stores: string[], readonly mode: string) {
+      this.objectStoreNames = Object.assign([...stores], { contains: (name: string) => stores.includes(name) })
       this.metadataOnly = NATIVE_BUCKETS.every(bucket => stores.includes(bucket))
       const start = tail.catch(() => undefined).then(() => this.run())
       tail = start.catch(() => undefined)

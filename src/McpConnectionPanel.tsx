@@ -1,9 +1,9 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Check, Copy, Download, Plug } from 'lucide-react'
 import type { useMcpConnection } from './useMcpConnection'
+import { createMcpConnectionMessage } from './mcpPairing'
 import './mcp-connection.css'
 
-const firstMessage = '连接 DisyLab，读取我授权的当前画布。'
 const examples = ['看看当前画布，解释节点之间的关系。', '添加三张产品场景图节点，先写提示词，不生成。', '生成第二个图片节点，完成后把原图取回给我。', '添加一个产品展示视频节点，先写镜头和动作提示词，不生成。', '把这张图片连到视频节点，按已启用模型支持的规格生成，完成后把视频文件取回给我。']
 export type McpClient = 'codex' | 'grok-build' | 'workbuddy'
 const clients = [
@@ -22,16 +22,33 @@ function NativeMcpPanel({ connection, projectName }: { connection: ReturnType<ty
   const selected = clients.find(row => row.id === client)!
   useEffect(() => { let active = true; void native.configure(client, false).then(value => { if (active) setConfiguration(value) }).catch(e => { if (active) setNotice(String(e)) }); return () => { active = false } }, [client])
   const install = async () => { setPending(true); setNotice(''); try { const value = await native.configure(client, true); setConfiguration(value); setNotice(`已写入 ${selected.name} 配置，其他连接器已保留。${value.backup ? '原配置已备份。' : ''}请在客户端启用 disylab-desktop 并新建对话。`) } catch (e) { setNotice(String(e)) } finally { setPending(false) } }
+  const connectNow = async () => {
+    setPending(true); setNotice('')
+    try {
+      const value = await native.configure(client, true)
+      setConfiguration(value)
+      const authorized = await connection.connect(write, generate)
+      if (!authorized) { setNotice('配置已写入，但项目授权未完成。请查看下方错误后重试。'); return }
+      if (client === 'codex') {
+        try { await native.launchCodex(); setNotice('项目已授权，已尝试打开 Codex。若出现安装界面，请先完成安装；然后新建对话，发送“连接 DisyLab”。') }
+        catch (error) { setNotice(`项目已授权。${error instanceof Error ? error.message : String(error)}`) }
+      } else setNotice(`项目已授权。请在 ${selected.name} 启用 disylab-desktop，然后新建对话。`)
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)) }
+    finally { setPending(false) }
+  }
   return <section className="mcp-settings-panel" aria-label="桌面 MCP 连接">
     <div className="mcp-connection-status" role="status"><span className={connection.status === '已连接' ? 'is-connected' : ''}/><strong>{connection.status}</strong><small>{native.grant?.projectName || `当前项目：${projectName}`}</small>{native.grant && <button type="button" className="image-option-chip" onClick={connection.disconnect}>撤销授权</button>}</div>
     <p className="mcp-intro">内置服务{native.running ? '已启动' : '启动中'}。选择助手，完成一次配置后即可在对话中操作画布。</p>
     <ClientPicker value={client} onChange={value => { setClient(value); setNotice('') }}/>
+    <div className="mcp-quick-start"><h3>连接当前项目</h3><p>将 <strong>{projectName}</strong> 授权给 {selected.name}。配置只需首次完成；重新启动 DisyLab 后需再次授权项目。</p><div className="mcp-quick-permissions"><label><input type="checkbox" checked={write} onChange={e => { setWrite(e.target.checked); if (!e.target.checked) setGenerate(false) }}/>允许修改画布</label><label><input type="checkbox" checked={generate} disabled={!write} onChange={e => setGenerate(e.target.checked)}/>允许模型生成（可能扣费）</label></div><button type="button" className="mcp-primary-button" disabled={pending || connection.busy || !native.running} onClick={() => void connectNow()}><Plug size={15}/>{pending ? '连接中…' : client === 'codex' ? '授权项目并打开 Codex' : `配置并授权 ${selected.name}`}</button>{notice && <p role="status" className="mcp-copy-notice">{notice}</p>}{connection.error && <p role="alert" className="mcp-connection-error">{connection.error}</p>}<p className="mcp-quick-next">{client === 'codex' ? '然后在 Codex 新建对话，发送“连接 DisyLab”。这里无需点击链接，也无需刷新页面。' : `然后在 ${selected.name} 新建对话，发送“连接 DisyLab”。`}</p></div>
+    <details className="mcp-advanced-setup"><summary>手动配置、素材目录与使用示例</summary>
     <ol className="mcp-setup-steps">
       <li><h3>连接 {selected.name}<span className="mcp-step-hint">仅首次需要</span></h3><p>直接使用桌面端内置服务，无须安装 Node.js。</p><div className="mcp-config-actions"><button type="button" disabled={pending} onClick={() => void install()}><Plug size={14}/>{pending ? '配置中…' : `配置 ${selected.name}`}</button>{configuration && <McpCopyButton value={configuration.config} label="复制配置" showLabel/>}</div>{notice && <p role="status" className="mcp-copy-notice">{notice}</p>}<details><summary>查看配置位置与内容</summary><p className="mcp-file-path">{configuration?.path}</p><pre tabIndex={0}>{configuration?.config}</pre><p>启用 disylab-desktop 后新建对话。程序移动或重装到其他目录后，重新点击配置。</p></details></li>
       <li><h3>授权当前项目</h3><div className="mcp-native-permissions"><p>将授权：<strong>{projectName}</strong>。读取仅限此项目。</p><label><input type="checkbox" checked={write} onChange={e => { setWrite(e.target.checked); if (!e.target.checked) setGenerate(false) }}/>允许创建和修改画布</label><label><input type="checkbox" checked={generate} disabled={!write} onChange={e => setGenerate(e.target.checked)}/>允许模型生成<span>会使用 HFSY 额度</span></label><button className="mcp-primary-button" type="button" disabled={connection.busy || !native.running} onClick={() => void connection.connect(write, generate)}>{native.grant ? '更新当前项目授权' : '授权当前项目'}</button></div>{native.clients.length > 0 && <p className="mcp-copy-notice" role="status">客户端在线：{native.clients.join('、')}</p>}{connection.error && <p role="alert" className="mcp-connection-error">{connection.error}</p>}</li>
       <li><h3>开始创作</h3><div className="mcp-example-list">{examples.map(example => <McpCopyButton key={example} value={example} label="复制创作示例">{example}</McpCopyButton>)}</div></li>
     </ol>
     <p className="mcp-connection-note">使用期间保持 DisyLab 打开。关闭程序或撤销授权后，助手无法继续操作画布。生成任务超时后请查询原任务。</p><details><summary>素材如何返回与导入？</summary><p>取回的原图、视频和音频保存在下方素材交换目录。图片会尽可能直接显示在对话中，视频返回文件路径。将本地素材放入该目录后，可让助手导入画布。</p><p className="mcp-file-path">{native.exports}</p><McpCopyButton value={native.exports} label="复制素材目录" showLabel/></details>
+    </details>
   </section>
 }
 
@@ -73,6 +90,7 @@ export function McpConnectionPanel(props: { connection: ReturnType<typeof useMcp
   return props.connection.native ? <NativeMcpPanel {...props}/> : <WebMcpPanel {...props}/>
 }
 function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeof useMcpConnection>; projectName: string }) {
+  const firstMessage = createMcpConnectionMessage(window.location.origin)
   const [client, setClient] = useState<McpClient>('codex')
   const selected = clients.find(row => row.id === client)!
   const [linkValue, setLinkValue] = useState(''), [linkError, setLinkError] = useState('')
@@ -90,6 +108,7 @@ function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeo
     <div className="mcp-connection-status" role="status"><span className={connection.status === '已连接' ? 'is-connected' : ''}/><strong>{connection.status}</strong><small>{connection.session?.projectName || `当前项目：${projectName}`}</small>{connection.session && <button type="button" className="image-option-chip" onClick={connection.disconnect}>断开连接</button>}</div>
     <p className="mcp-intro">选择你使用的 AI 助手。连接后，在对话里操作画布、生成内容并取回素材。</p>
     <ClientPicker value={client} onChange={value => { setClient(value); setNotice('') }}/>
+    <div className="mcp-quick-start"><h3>在当前浏览器连接 {selected.name}</h3><p>线上网页也能连接，但需要在同一台电脑运行本地 MCP 服务；只打开网站还不能直接连接。</p><div className="mcp-quick-step"><span>1</span><div><strong>首次配置本地服务</strong><p>在本机 DisyLab 源码目录运行此命令。已配置过可跳过。</p><div className="mcp-code-row"><code>{selected.install}</code><McpCopyButton value={selected.install} label="复制首次配置命令"/></div></div></div><div className="mcp-quick-step"><span>2</span><div><strong>在 {selected.name} 新建对话并发送</strong><div className="mcp-code-row"><code>连接当前 DisyLab 项目，先不要生成。</code><McpCopyButton value={firstMessage} label="复制连接指令"/></div></div></div><div className="mcp-quick-step"><span>3</span><div><strong>点击 {selected.name} 回复中的链接</strong><p>链接会带你回到 DisyLab，确认当前项目权限后完成连接。<b>刷新当前网页不会连接。</b>如果链接在另一个浏览器打开，用下方“在当前浏览器连接”粘贴完整链接。</p></div></div></div>
     <details className="mcp-browser-help"><summary>链接在别的浏览器打开了？</summary><form className="mcp-link-receiver" onSubmit={event => { event.preventDefault(); try { connection.receiveLink(linkValue); setLinkValue(''); setLinkError('') } catch (error) { setLinkError(error instanceof Error ? error.message : '无法识别连接链接') } }}>
       <label htmlFor="mcp-connection-link">在当前浏览器连接</label>
       <p>链接在其他浏览器打开了？把 AI 助手返回的完整链接粘贴到这里，在当前画布确认授权。Edge、Chrome 都可以，无需浏览器扩展。</p>
@@ -99,13 +118,14 @@ function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeo
     {connection.ticket && <div className="mcp-authorization-pending" role="status"><span>已收到连接链接，等待确认项目权限。</span><button type="button" className="image-option-chip" onClick={() => connection.setAuthorizationOpen(true)}>确认项目授权</button></div>}
     {connection.session && <p className="mcp-permissions">当前权限：读取{connection.session.write ? '、修改画布' : ''}{connection.session.generate ? '、模型生成' : '；模型生成未授权'}。调整权限时，请在客户端获取新链接后重新授权。</p>}
     {connection.error && <p className="mcp-connection-error" role="alert">{connection.error}</p>}
+    <details className="mcp-advanced-setup"><summary>详细安装、使用示例与常见问题</summary>
     <ol className="mcp-setup-steps">
       <li><h3>首次安装<span className="mcp-step-hint">已配置过可跳过</span></h3>
         <p>在本机 DisyLab 源码目录运行：</p><div className="mcp-code-row"><code>{selected.install}</code><McpCopyButton value={selected.install} label={`复制 ${selected.name} 安装命令`}/></div><p>{client === 'codex' ? '完成后在 Codex 新建对话。' : `在 ${selected.name} 的 MCP 设置中启用 disylab，再新建对话。`}</p>
         <details><summary>还没有安装环境？</summary><p>在 AI 客户端所在电脑上下载 <a href="https://github.com/TyaAsh/DisyLab-Canvas" target="_blank" rel="noreferrer">DisyLab 源码</a>，安装 Node.js 22.12 或更新版本。在源码目录运行 <code>npm install</code>，再执行上方安装命令。DisyLab 仍在浏览器使用，无须安装 DisyLab 桌面端。</p></details>
         {client !== 'codex' && <details><summary>手动配置或下载 JSON</summary><p>{client === 'workbuddy' ? 'WorkBuddy：连接器 → 自定义连接器 → 配置 MCP。' : 'Grok Build：Customize → MCP，全局配置文件为 ~/.cursor/mcp.json。'}合并 disylab 条目，保留已有连接器。</p><label className="mcp-path-field">本机 DisyLab 源码目录<input value={directory} onChange={event => setDirectory(event.target.value)} placeholder="例如 D:\DisyLab-Canvas" spellCheck={false}/></label><label className="mcp-path-field">Node 启动命令或绝对路径<input value={nodePath} onChange={event => setNodePath(event.target.value)} placeholder="node" spellCheck={false}/></label>{config ? <><pre tabIndex={0}>{config}</pre><div className="mcp-config-actions"><McpCopyButton value={config} label="复制配置" showLabel/><button type="button" onClick={download}><Download size={13}/>下载 JSON</button></div>{notice && <p className="mcp-copy-notice" role="status">{notice}</p>}</> : <p>填写源码目录的绝对路径后生成配置，或运行 <code>npm run mcp:config</code>。</p>}</details>}
       </li>
-      <li><h3>连接你的项目</h3><p>向 {selected.name} 发送：</p><div className="mcp-code-row"><code>{firstMessage}</code><McpCopyButton value={firstMessage} label="复制连接指令"/></div><p>在当前浏览器打开返回链接，确认项目后点击“连接当前项目”。链接五分钟有效；需要修改或生成时，选择对应权限。</p></li>
+      <li><h3>连接你的项目</h3><p>向 {selected.name} 发送：</p><div className="mcp-code-row"><code>连接当前 DisyLab 项目，先不要生成。</code><McpCopyButton value={firstMessage} label="复制连接指令"/></div><p>在当前浏览器打开返回链接，确认项目后点击“连接当前项目”。链接五分钟有效；需要修改或生成时，选择对应权限。</p></li>
       <li><h3>开始创作</h3><div className="mcp-example-list">{['看看当前画布，解释节点之间的关系。', '添加三张产品场景图节点，先写提示词，不生成。', '生成第二个图片节点，完成后把原图取回给我。', '添加一个产品展示视频节点，先写镜头和动作提示词，不生成。', '把这张图片连到视频节点，按已启用模型支持的规格生成，完成后把视频文件取回给我。'].map(example => <McpCopyButton key={example} value={example} label="复制创作示例">{example}</McpCopyButton>)}</div><p>视频生成前，请配置可用的视频连接，并在授权时允许模型生成。视频以文件返回；对话内能否直接播放取决于客户端。</p></li>
     </ol>
     <div className="mcp-help-section">
@@ -114,6 +134,7 @@ function WebMcpPanel({ connection, projectName }: { connection: ReturnType<typeo
     <details><summary>连接失败怎么办？</summary><p>先确认客户端已启用 disylab，并能看到工具列表；再获取新的连接链接。浏览器询问本机网络访问时，允许 DisyLab 访问本机服务。远程云任务无法访问你电脑上的服务，需使用本机客户端。停止等待不一定能撤销厂商已受理的生成。</p><a href="https://github.com/TyaAsh/DisyLab-Canvas/blob/main/docs/disylab-mcp.md" target="_blank" rel="noreferrer">查看完整使用说明</a></details>
     </div>
     {!!connection.activities.length && <details><summary>最近操作</summary><ul>{connection.activities.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}</ul></details>}
+    </details>
 
   </section>
 }

@@ -11,7 +11,10 @@ test('default selects latest standard GPT independent of catalog ordering', () =
   assert.equal(rankTextModels(models(['gpt-5.9', 'gpt-5.10']))[0].id, 'gpt-5.10')
 })
 test('auto checks only mainstream representatives; excludes image/audio and experimental specialists', () => {
-  assert.deepEqual([...mainstreamTextModelIds(models(['gpt-image-2','gpt-4o','gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','claude-sonnet-4-6','deepseek-chat','deepseek-reasoner','gemini-3']))], ['gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','deepseek-chat','deepseek-reasoner'])
+  assert.deepEqual([...mainstreamTextModelIds(models(['gpt-image-2','gpt-4o','gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','claude-sonnet-4-6','deepseek-chat','deepseek-reasoner','gemini-3']))], ['gpt-6.2-sol','claude-opus-5-5','claude-sonnet-5-5','deepseek-chat','deepseek-reasoner','gemini-3'])
+})
+test('Gemini text lines receive catalog-driven defaults, never image or video variants', () => {
+  assert.deepEqual([...mainstreamTextModelIds(models(['gemini-4-neon','gemini-4-argon','gemini-4-carbon','gemini-4-hydrogen','gemini-3-pro-image-preview','gemini-omni-1.2-flash']))].sort(), ['gemini-4-argon','gemini-4-carbon','gemini-4-hydrogen','gemini-4-neon'])
 })
 test('optimization ranking prefers latest standard Claude; no hardcoded version IDs', () => {
   assert.equal(rankTextModels(models(['gpt-9', 'claude-sonnet-4-6','claude-sonnet-5-5','claude-haiku-5-5']), 'claude')[0].id, 'claude-sonnet-5-5')

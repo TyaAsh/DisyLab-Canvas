@@ -31,7 +31,7 @@ export async function createDisylabServer({ exportsDir = path.resolve('artifacts
   const register = (name, description, inputSchema, command, readOnly = true) => server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false } }, async args => {
     try { return result(await bridge.call(command, args)) } catch (error) { return { isError: true, content: [text({ error: error.message })] } }
   })
-  server.registerTool('disylab_connect', { description: '获取一次性网页连接链接。请把链接交给用户打开，在 DisyLab 授权当前项目。不要读取浏览器凭据。', inputSchema: { app_url: z.enum(APP_URLS).optional() }, annotations: { readOnlyHint: true } }, async ({ app_url }) => result({ ...bridge.pairing(app_url), instructions: '打开此链接，在网页点“连接当前项目”。链接五分钟有效，不会启动生成。' }))
+  server.registerTool('disylab_connect', { description: '获取一次性网页连接链接。app_url 必须来自用户当前 DisyLab 页面的连接指令，不要猜测或默认使用线上地址。地址未知时，请用户从设置 → MCP 连接复制连接指令。请把返回链接交给用户打开并授权当前项目。不要读取浏览器凭据。', inputSchema: { app_url: z.enum(APP_URLS).describe('当前 DisyLab 页面的站点地址，使用网页复制的连接指令中提供的 app_url；本地地址与线上地址不能混用。') }, annotations: { readOnlyHint: true } }, async ({ app_url }) => result({ ...bridge.pairing(app_url), instructions: `打开此链接，在网页点“连接当前项目”。目标站点：${app_url}。链接五分钟有效，不会启动生成。` }))
   server.registerTool('disylab_status', { description: '检查网页连接和项目授权状态，不返回配对密钥。', inputSchema: {}, annotations: { readOnlyHint: true } }, async () => result(bridge.status()))
   register('disylab_get_context', '读取已授权项目和当前画布，包含节点与连线以及 revision。', {}, 'get_context')
   register('disylab_list_canvases', '列出已授权项目内的画布。', {}, 'list_canvases')

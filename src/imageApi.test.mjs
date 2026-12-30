@@ -63,7 +63,48 @@ test('server relay supplies overseas prices while local networking stays domesti
  assert.deepEqual(models.map(m=>m.id),['gpt-image-2.6','nano-banana-3','seedream-5.5-2k'])
  assert.equal(models.find(m=>m.id==='gpt-image-2.6').metadata.price.amount,.02)
  assert.equal(models.find(m=>m.id==='seedream-5.5-2k').metadata.price.amount,.2)
- assert.ok(seen.includes('https://disylab.pages.dev/hfsy/__root__/api/pricing'))
+  assert.ok(seen.includes('https://disylab.pages.dev/hfsy/__root__/api/pricing'))
+})
+
+test('account-authorized text families do not require a local media snapshot entry', async t => {
+  let ids = ['gpt-6.2-sol','claude-sonnet-5-5','gemini-4-neon','glm-5.3-flash']
+  t.mock.method(globalThis, 'fetch', async url => String(url).endsWith('/models')
+    ? Response.json({ data: ids.map(id => ({ id })) })
+    : Response.json({ success: true, data: [{ model_name: 'deepseek-v4-pro', tags: '文本', enable_groups: ['default'], supported_endpoint_types: ['openai'] }] }))
+  const settings = {baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fixture'}
+  const rows = await api.fetchRemoteModels(settings)
+  assert.deepEqual(rows.map(m => m.id).sort(), [...ids].sort())
+  assert.ok(rows.every(m => m.capability === 'text'))
+  ids = ['gemini-4-neon']
+  assert.deepEqual((await api.fetchRemoteModels(settings)).map(m => m.id), ids)
+})
+
+test('account-authorized Muse routes survive domestic pricing omissions and an unavailable overseas relay', async t => {
+  const museIds = ['muse-video-2.0','muse-video-2.0-edit','muse-video-2.0-extend']
+  let accountIds = [...museIds, 'wan-3.0-720', 'unreviewed-video']
+  let authenticated = true
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const source = String(url), headers = new Headers(init.headers)
+    if (source.endsWith('/models')) {
+      assert.equal(headers.get('authorization'), 'Bearer fixture-key')
+      return authenticated ? Response.json({ data: accountIds.map(id => ({ id })) }) : new Response('Unauthorized', { status: 401 })
+    }
+    assert.equal(headers.has('authorization'), false)
+    if (source.startsWith('https://disylab.pages.dev/')) throw new TypeError('Relay unavailable')
+    return Response.json({ success: true, data: [{ model_name: 'wan-3.0-720', tags: '视频', enable_groups: ['default'], supported_endpoint_types: ['video'], quota_type: 1, model_price: .35, price_per_second_display: true }] })
+  })
+  const settings = { baseUrl: 'https://www.hfsyapi.cn/v1', apiKey: 'fixture-key' }
+  const rows = await api.fetchRemoteModels(settings)
+  assert.deepEqual(rows.map(model => model.id).sort(), [...museIds, 'wan-3.0-720'].sort())
+  for (const id of museIds) {
+    const model = rows.find(model => model.id === id)
+    assert.equal(model.capability, 'video')
+    assert.deepEqual(model.metadata.price, { amount: .04, currency: 'CNY', unit: 'second' })
+  }
+  accountIds = [museIds[0], 'wan-3.0-720']
+  assert.deepEqual((await api.fetchRemoteModels(settings)).map(model => model.id).sort(), accountIds.sort())
+  authenticated = false
+  await assert.rejects(api.fetchRemoteModels(settings), /Unauthorized/)
 })
 
 test('documented images require prices and account access; missing prices stay hidden', async t => {
@@ -1273,6 +1314,58 @@ test('OpenAI image edits upload the original and PNG mask in the same multipart 
     assert.equal(await body.get('mask').text(), 'mask bytes')
     await assert.rejects(api.generateRemoteImages({ ...openai, baseUrl: 'https://proxy.example.test/v1' }, { prompt: 'edit this region', count: 1, referenceImages: [source], editMask: mask }), /无法使用图像蒙版/)
   } finally { delete globalThis.window }
+})
+
+test('HFSY image edits preserve interrupted gateway responses for safe recovery without resubmitting', async (t) => {
+  browserGlobal(t, 'window', { setTimeout, clearTimeout })
+  const source = 'blob:https://disylab.invalid/reference'
+  const settings = { baseUrl: 'https://apigo.hfsyapi.cn/v1', apiKey: 'test', model: 'gpt-image-2.5' }
+  const options = { prompt: 'Enlarge the subject', count: 1, referenceImages: [source] }
+  let submissions = 0
+  const responses = [
+    new Response(JSON.stringify({ error: { message: 'Failed to perform, curl: (18) transfer closed with outstanding read data remaining' } }), { status: 503, headers: { 'x-request-id': 'gateway-request-1' } }),
+    new Response(new ReadableStream({ start(controller) { controller.error(new Error('socket closed')) } }), { status: 502 }),
+  ]
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url) === source) return new Response(new Blob(['png bytes'], { type: 'image/png' }))
+    assert.equal(String(url), '/hfsy/v1/images/edits')
+    assert.equal(init.method, 'POST')
+    submissions++
+    return responses.shift()
+  })
+  for (const expectedStatus of [503, 502]) {
+    const before = submissions
+    await assert.rejects(() => api.generateRemoteImages(settings, options), error => {
+      assert.equal(error.category, 'network')
+      assert.equal(error.status, expectedStatus, error.detail)
+      assert.match(error.message, /结果待核对/)
+      assert.match(error.detail, /不要直接重复生成/)
+      if (expectedStatus === 503) assert.equal(error.requestId, 'gateway-request-1')
+      return true
+    })
+    assert.equal(submissions, before + 1)
+  }
+})
+
+test('HFSY GPT Image 2.5 Sunburst accepts a local reference for transparent PNG edits', async t => {
+  browserGlobal(t, 'window', { setTimeout, clearTimeout })
+  const source = 'blob:https://disylab.invalid/local-reference'
+  const settings = { baseUrl: 'https://apigo.hfsyapi.cn/v1', apiKey: 'test', model: 'gpt-image-2.5-sunburst' }
+  assert.equal(api.supportsHfsyLocalTransparentEdit(settings.baseUrl, settings.model), true)
+  assert.equal(api.supportsHfsyLocalTransparentEdit(settings.baseUrl, 'seedream-5.0-pro'), false)
+  let submitted = 0
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url) === source) return new Response(new Blob(['reference'], { type: 'image/png' }))
+    assert.equal(String(url), '/hfsy/v1/images/edits')
+    assert.equal(init.body.get('background'), 'transparent')
+    assert.equal(init.body.get('output_format'), 'png')
+    assert.equal(init.body.get('image').type, 'image/png')
+    submitted++
+    return Response.json({ data: [{ url: 'https://example.test/result.png' }] })
+  })
+  const images = await api.generateRemoteImages(settings, { prompt: 'Keep the logo', count: 1, output: 'transparent-png', referenceImages: [source] })
+  assert.equal(submitted, 1)
+  assert.equal(images.length, 1)
 })
 
 test('local editing encodes matching source and mask sizes and clears the selected region', async () => {

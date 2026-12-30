@@ -42,8 +42,8 @@ docs/Disy无限可能-项目实施文档.md
 HANDOFF-*
 HANDOFF_*
 
-# APIYI integration scratch (not secrets, just session artifacts — keep out of git)
-apiyi_pricing.json
+# Local integration scratch (keep out of git)
+*_pricing.json
 npm_install.log
 
 # WorkBuddy / Trae / Agents — local tool caches, not for public repos
@@ -53,3 +53,6 @@ npm_install.log
 .agents/
 .formal-publish/
 skills-lock.json
+
+# Desktop engineering is maintained in the separate private repository.
+/src-tauri/

@@ -72,8 +72,8 @@ export async function createBridge({ port = 0, timeout = 45_000, now = Date.now 
   const baseUrl = `http://127.0.0.1:${server.address().port}`
   return {
     baseUrl,
-    pairing(appUrl = APP_URLS[0]) {
-      if (!APP_URLS.includes(appUrl)) throw new Error('请选择正式站点或本地 DisyLab 页面')
+    pairing(appUrl) {
+      if (!APP_URLS.includes(appUrl)) throw new Error('请从当前 DisyLab 页面的 MCP 连接设置复制连接指令，使用其中的 app_url；不能省略地址或猜测站点。')
       for (const [code, ticket] of tickets) if (ticket.expires <= now()) tickets.delete(code)
       if (tickets.size >= 10) tickets.delete(tickets.keys().next().value)
       const code = secret(), expires = now() + 5 * 60_000

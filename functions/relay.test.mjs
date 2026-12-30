@@ -218,6 +218,17 @@ test('HFSY currency status is public and account logs retain query parameters',a
  assert.equal(seen[1],'https://apigo.hfsyapi.cn/api/log/token?page=2&limit=20')
 })
 
+test('HFSY success-rate lookup is a public read-only relay route', async t => {
+ const seen=[]
+ t.mock.method(globalThis,'fetch',async(url,init)=>{seen.push([String(url),init.headers.get('authorization')]);return Response.json({success:true,data:{'sd-2-fast-480':100}})})
+ const path='https://app.test/hfsy/__root__/api/pricing/success-rates'
+ const response=await hfsyRelay({request:new Request(path)})
+ assert.equal(response.status,200)
+ assert.deepEqual(await response.json(),{success:true,data:{'sd-2-fast-480':100}})
+ assert.deepEqual(seen,[['https://apigo.hfsyapi.cn/api/pricing/success-rates',null]])
+ assert.equal((await hfsyRelay({request:new Request(path,{method:'POST'})})).status,400)
+})
+
 test('HFSY relay forwards the official image hosting JSON to the trusted upload endpoint', async (t) => {
   const payload = JSON.stringify({ base64: 'iVBORw0KGgo=', mime_type: 'image/png', filename: 'test.png' })
   t.mock.method(globalThis, 'fetch', async (url, init) => {

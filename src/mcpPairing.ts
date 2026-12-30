@@ -1,5 +1,10 @@
 export type McpTicket = { port: number; code: string }
 
+export function createMcpConnectionMessage(pageOrigin: string): string {
+  const appUrl = `${new URL(pageOrigin).origin}/`
+  return `请调用 disylab_connect，参数为 ${JSON.stringify({ app_url: appUrl })}，给我当前页面的 DisyLab 连接链接；先不要生成。`
+}
+
 export function parseMcpTicket(hash: string): McpTicket | undefined {
   const value = new URLSearchParams(hash.replace(/^#/, '')).get('disylab-mcp')
   if (!value || value.length > 800) return

@@ -6,12 +6,26 @@ import path from 'node:path'
 import { request as httpRequest } from 'node:http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { createBridge } from './bridge.mjs'
+import { APP_URLS, createBridge } from './bridge.mjs'
 import { createDisylabServer } from './server.mjs'
 const origin='http://127.0.0.1:1420'
 function ticket(bridge){return JSON.parse(Buffer.from(new URL(bridge.pairing(origin+'/').url).hash.split('=')[1],'base64url').toString())}
 const pair=async(bridge,code,extra={})=>fetch(bridge.baseUrl+'/pair',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({code,projectId:'project-a',canvasId:'canvas-a',projectName:'Test',write:true,generate:true,...extra})})
 const headers=token=>({Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'})
+
+test('pairing never guesses a site and explicit links stay bound to their requested origin',async t=>{
+ const bridge=await createBridge();t.after(()=>bridge.close())
+ assert.throws(()=>bridge.pairing(),/app_url/)
+ for(const appUrl of APP_URLS){
+  const connection=bridge.pairing(appUrl),url=new URL(connection.url)
+  assert.equal(url.origin,new URL(appUrl).origin)
+  const details=JSON.parse(Buffer.from(url.hash.split('=')[1],'base64url').toString())
+  const wrongOrigin=url.origin===origin?'https://disylab.pages.dev':origin
+  const send=pageOrigin=>fetch(bridge.baseUrl+'/pair',{method:'POST',headers:{Origin:pageOrigin,'Content-Type':'application/json'},body:JSON.stringify({code:details.code,projectId:'project-a',canvasId:'canvas-a'})})
+  assert.equal((await send(wrongOrigin)).status,403)
+  assert.equal((await send(url.origin)).status,200)
+ }
+})
 
 test('loopback pairing validates Origin, one-time code, expiry, permissions, Host and token',async t=>{
  let now=Date.now();const bridge=await createBridge({now:()=>now});t.after(()=>bridge.close())
@@ -48,6 +62,10 @@ test('a real MCP client negotiates tools, pairs a page, calls a tool and receive
  const [a,b]=InMemoryTransport.createLinkedPair();await Promise.all([instance.server.connect(b),client.connect(a)])
  t.after(async()=>{await client.close();await instance.close()})
  const listed=await client.listTools();assert.ok(listed.tools.some(tool=>tool.name==='disylab_start_generation'));assert.ok(listed.tools.some(tool=>tool.name==='disylab_get_asset'))
+ assert.ok(listed.tools.find(tool=>tool.name==='disylab_connect').inputSchema.required.includes('app_url'))
+ const missingAddress=await client.callTool({name:'disylab_connect',arguments:{}})
+ assert.equal(missingAddress.isError,true)
+ assert.ok(!JSON.stringify(missingAddress).includes('#disylab-mcp='))
  const connection=await client.callTool({name:'disylab_connect',arguments:{app_url:origin+'/'}})
  const details=JSON.parse(Buffer.from(new URL(connection.structuredContent.url).hash.split('=')[1],'base64url').toString())
  const {token}=await(await pair(instance.bridge,details.code)).json()

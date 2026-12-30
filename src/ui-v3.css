@@ -56,7 +56,7 @@ body :is(.floating-chrome, .tool-rail, .canvas-navigation, .selection-action-too
   .prompt-editor-dialog, .prompt-creator-dialog, .project-settings-panel,
   .agent-parameter-popover, .agent-image-parameter-popover, .video-reference-fit-panel,
   .prompt-category-select-menu, .video-frame-capture-menu, .skill-usage-menu,
-  .welcome-agent-composer, .toolbox-panel, .material-preview-surface) {
+  .welcome-agent-composer, .material-preview-surface) {
   --muted: var(--material-muted);
   --material-tint: color-mix(in srgb, var(--surface-strong) var(--material-floating-opacity), transparent);
   --material-background: radial-gradient(ellipse at 24% 0%, rgba(255, 255, 255, .025), transparent 65%), linear-gradient(145deg, rgba(255, 255, 255, .025), transparent 48%, rgba(255, 255, 255, .008)), linear-gradient(var(--material-tint), var(--material-tint));
@@ -83,7 +83,7 @@ body :is(.agent-panel, .project-modal, .prompt-library-panel, .asset-library-mod
   .confirm-dialog, .create-project-dialog, .api-alert-dialog, .skill-config-panel,
   .transfer-modal, .project-dialog, .help-center-modal, .image-tool-dialog,
   .output-history-modal, .api-modal, .prompt-editor-dialog, .prompt-creator-dialog,
-  .expanded-text-editor, .toolbox-panel) {
+  .expanded-text-editor) {
   --material-tint: color-mix(in srgb, var(--dialog-surface) var(--material-dialog-opacity), transparent);
   --material-blur: var(--material-panel-blur);
 }

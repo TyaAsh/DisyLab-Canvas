@@ -62,12 +62,6 @@ html[data-color-appearance="light"] :is(.provider-credits-heading button,.provid
 html[data-color-appearance="light"] :is(.is-failed,.output-error-block,.generation-error-detail,.storage-health-error) { color:var(--danger); }
 html[data-color-appearance="light"] :is(.api-connected,.api-status.is-online,.agent-task-status.is-completed) { color:var(--success); }
 
-html[data-color-appearance="light"] .toolbox-glass-card { border-color:var(--line); background:var(--surface); }
-html[data-color-appearance="light"] .toolbox-panel :is(select,input[type="number"]) { border-color:var(--line); background:var(--surface-strong); color:var(--ink); }
-html[data-color-appearance="light"] .toolbox-file-icon { color:var(--accent); border-color:var(--accent-border); background:var(--accent-soft); }
-html[data-color-appearance="light"] .toolbox-run-button { color:var(--ink); border-color:var(--accent-border); background:var(--accent-soft); box-shadow:var(--chrome-shadow); }
-html[data-color-appearance="light"] .toolbox-run-button:disabled { color:var(--muted); background:var(--control-muted); border-color:var(--line); box-shadow:none; }
-html[data-color-appearance="light"] .toolbox-panel button:hover { color:var(--ink); }
 
 /* Preview portals live under body, so theme their chrome independently of the
  * canvas shell. Video pixels and letterboxing retain their original rendering. */

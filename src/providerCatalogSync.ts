@@ -4,13 +4,17 @@ export { isRemovedProvider as isRetiredProvider } from './modelCatalog'
 import type { ApiModelConfig } from './store'
 import { manageHfsyVideoModels } from './hfsyVideoFamilies'
 
-export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v12'
+// Recheck catalogs once to restore account-authorized text families omitted by
+// the old media-snapshot allowlist, as well as the reviewed Muse routes.
+export const CATALOG_SYNC_KEY = 'disylab.provider-catalog-sync.v14'
 /** Media without a concrete price stay hidden; task history remains intact. */
 export function pruneHfsyCachedModels<T extends { models: ApiModelConfig[]; baseUrl: string; modelsFetchedAt?: string }>(connection: T) {
   let hostname = ''
   try { hostname = new URL(connection.baseUrl).hostname } catch { return connection.models }
   if (!/^(?:(?:www|api|apigo)\.)?hfsyapi\.cn$/i.test(hostname)) return connection.models
   const models = manageHfsyVideoModels(connection.baseUrl, connection.models.filter(model => {
+    if (isRemovedModel(model)) return false
+    if (model.capability === 'text') return true
     const reviewed = hfsyCatalogMetadata(model.id)
     if (model.capability === 'image' || model.capability === 'video') return Boolean((reviewed || hfsyDocumentedImageModel(model.id)) && hasHfsyMediaPrice(model))
     return Boolean(reviewed)

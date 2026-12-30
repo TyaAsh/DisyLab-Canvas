@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises'
 import postcss from 'postcss'
 
-const sources = ['styles.css', 'theme-custom.css', 'toolbox.css', 'canvas-layers.css', 'local-cutout.css']
+const sources = ['styles.css', 'theme-custom.css', 'canvas-layers.css', 'local-cutout.css']
 const colorPattern = /#[\da-f]{3,8}\b|\brgba?\([\d.,%\s]+\)|\b(?:white|black)\b/gi
 const excluded = /(?:video-node-controls|video-player|video-node-player|video-preview|image-preview|library-gallery|asset-card-actions|asset-kind-badge|asset-count-badge|image-reference-badge|image-variant-badge|lighting-|studio-light|watermark-stage|mask-preview|clip-player|crop-stage|grid-preview|brand-logo|brand-gradient)/
 const eligible = /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|box-shadow|text-shadow|outline(?:-color)?|fill|stroke|scrollbar-color)$/

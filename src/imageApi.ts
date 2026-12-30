@@ -711,6 +711,10 @@ export function getHfsyImageCapabilities(baseUrl: string, modelId: string) {
   return { ratios, resolutions, outputs, images, qualities: [] as readonly ImageQuality[], customRatio: midjourney }
 }
 
+export function supportsHfsyLocalTransparentEdit(baseUrl: string, model: string) {
+  return isHfsyBaseUrl(baseUrl) && /^gpt-image-2\.[56]-(?:flare|sunburst)$/i.test(model.trim())
+}
+
 const arkSeedreamFlexibleSize = /^doubao-seedream-(?:5-5|5-0-(?:pro|flash))(?:-|$)/i
 const openAiGptImage = /^(?:gpt-image-|chatgpt-image-latest$)/i
 const openAiPremiumImage = /^gpt-image-2\.[56]-(?:flare|sunburst)(?:-|$)/i
@@ -1555,7 +1559,7 @@ async function generateApiYiWanVideo(settings: ApiRequestSettings, options: Vide
 }
 
 async function readError(response: Response) {
-  const text = await response.text().catch(() => '')
+  const text = await response.text().catch(() => `响应读取中断（HTTP ${response.status}）`)
   if (!text) return `请求失败（${response.status}）`
   try {
     const payload = JSON.parse(text) as Record<string, unknown>
@@ -1649,6 +1653,11 @@ async function createApiError(response: Response) {
   const detail = await readError(response)
   const responseRequestId = ['x-request-id', 'openai-request-id', 'request-id', 'x-correlation-id', 'x-ms-request-id', 'cf-ray', 'traceparent']
     .map((name) => response.headers.get(name)).find(Boolean) ?? undefined
+  if (response.status >= 500 && /curl:\s*\(18\)|transfer closed with outstanding read data|响应读取中断|响应传输中断/i.test(detail)) {
+    return new GenerationRequestError('network', '中转响应中断，生成结果待核对',
+      `${detail}。请求可能已被接收；请先检查服务商任务或消费记录，不要直接重复生成。`,
+      { status: response.status, requestId: responseRequestId })
+  }
   if (response.status === 502 && response.headers.get('x-disylab-relay-error') === 'upstream-fetch-failed') {
     return new GenerationRequestError('network', '没有连接到 APIYI 视频服务', `${detail}。请检查当前网络是否能访问所配置的 APIYI 节点，或在接口设置中切换 APIYI 官方备用节点。`, {
       status: response.status,
@@ -1784,8 +1793,19 @@ async function fetchHfsyMarketplaceCatalog(settings: Pick<ApiRequestSettings, 'b
   const available = parseRemoteModelCatalog(accountPayload)
   const plazaById = new Map(plaza.map((model) => [model.id.toLowerCase(), model]))
   const models = available.flatMap((model): RemoteModel[] => {
+    // The authenticated account catalog, not the local media-price snapshot,
+    // determines access to text models (including new GPT/Claude/Gemini IDs).
+    if (model.capability === 'text' && !isExcludedHfsyModel(model.id)) {
+      const listed = plazaById.get(model.id.toLowerCase())
+      return [{ ...model, metadata: listed?.metadata ?? hfsyCatalogMetadata(model.id) ?? model.metadata }]
+    }
     const documentedImage = hfsyDocumentedImageModel(model.id)
+    // These three reviewed routes are absent from domestic pricing. Keep their
+    // approved estimate when the overseas price relay is unreachable, but only
+    // after the authenticated account has returned the exact model ID.
+    const museMetadata = /^muse-video-2\.0(?:-edit|-extend)?$/i.test(model.id) ? hfsyCatalogMetadata(model.id) : undefined
     const listed = hfsyCatalogMetadata(model.id) || documentedImage ? plazaById.get(model.id.toLowerCase())
+      ?? (museMetadata?.price ? { ...model, capability: 'video' as const, metadata: museMetadata } : undefined)
       ?? (!regionalCatalogAvailable && documentedImage?.metadata?.price ? documentedImage : undefined) : undefined
     if ((documentedImage || model.capability === 'image' || model.capability === 'video' || listed?.capability === 'image' || listed?.capability === 'video') && !listed?.metadata?.price) return []
     return documentedImage && listed ? [{ ...documentedImage, ...listed, id: model.id, capability: 'image' }]
@@ -4128,7 +4148,7 @@ export async function generateRemoteImages(
     if (!options.prompt.trim() || Array.from(options.prompt).length > promptLimit) invalid(`提示词须为 1–${promptLimit} 字符`)
     if (referenceImages.length > hfsy.images) invalid(`当前模型最多支持 ${hfsy.images} 张参考图`)
     if (options.output && !hfsy.outputs.includes(options.output)) invalid(`当前模型没有提供 ${options.output} 输出`)
-    if (options.output === 'transparent-png' && !useHfsyNativeImage) invalid('透明背景接口需要公网参考图链接。请换用有公网源地址的图片，或移除本地参考图')
+    if (options.output === 'transparent-png' && !useHfsyNativeImage && !supportsHfsyLocalTransparentEdit(settings.baseUrl, settings.model)) invalid('透明背景接口需要公网参考图链接。请换用有公网源地址的图片，或移除本地参考图')
   }
   if (!useHfsyNativeImage && isHfsyBaseUrl(settings.baseUrl) && /^nano-banana-(?:2|pro)$/i.test(settings.model)) {
     const betaSettings = { ...settings, baseUrl: new URL(normalizedApiBaseUrl(settings.baseUrl)).origin + '/v1beta' }
@@ -4406,8 +4426,8 @@ export async function generateRemoteImages(
     const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     return failWithAdminLog(new GenerationRequestError(
       'network',
-      '请求可能已送达并扣费，但浏览器没有收到生成结果',
-      `${detail}。请先检查中转服务的消费记录、任务详情或生成历史，不要直接重复生成。常见原因是中转响应缺少跨域许可、连接中途断开或代理没有把图片响应返回给浏览器。`,
+      '请求可能已送达并扣费，但客户端没有收到生成结果',
+      `${detail}。请先检查服务商的消费记录、任务详情或生成历史，不要直接重复生成。${isDesktopApp() ? '桌面网络连接或中转响应可能在请求过程中断开。' : '连接可能中途断开，或中转响应缺少跨域许可。'}`,
     ))
   }
   // Paid generation requests are never retried or split automatically. A rejected

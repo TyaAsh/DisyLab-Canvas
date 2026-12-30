@@ -62,12 +62,6 @@ html[data-color-appearance="light"] :is(.provider-credits-heading button,.provid
 html[data-color-appearance="light"] :is(.is-failed,.output-error-block,.generation-error-detail,.storage-health-error) { color:var(--danger); }
 html[data-color-appearance="light"] :is(.api-connected,.api-status.is-online,.agent-task-status.is-completed) { color:var(--success); }
 
-html[data-color-appearance="light"] .toolbox-glass-card { border-color:var(--line); background:var(--surface); }
-html[data-color-appearance="light"] .toolbox-panel :is(select,input[type="number"]) { border-color:var(--line); background:var(--surface-strong); color:var(--ink); }
-html[data-color-appearance="light"] .toolbox-file-icon { color:var(--accent); border-color:var(--accent-border); background:var(--accent-soft); }
-html[data-color-appearance="light"] .toolbox-run-button { color:var(--ink); border-color:var(--accent-border); background:var(--accent-soft); box-shadow:var(--chrome-shadow); }
-html[data-color-appearance="light"] .toolbox-run-button:disabled { color:var(--muted); background:var(--control-muted); border-color:var(--line); box-shadow:none; }
-html[data-color-appearance="light"] .toolbox-panel button:hover { color:var(--ink); }
 
 /* Preview portals live under body, so theme their chrome independently of the
  * canvas shell. Video pixels and letterboxing retain their original rendering. */
@@ -181,9 +175,6 @@ html[data-color-appearance="light"] .tool-rail .rail-primary { background: rgba(
 html[data-color-appearance="light"] .tool-rail .rail-primary:hover { background: rgba(255,255,255,1); }
 html[data-color-appearance="light"] :is(.tool-rail button, .agent-launcher)[data-tooltip]::after { color: var(--ink); background: rgba(250,251,252,0.96); box-shadow: 0 8px 24px rgba(29,43,60,0.072); }
 html[data-color-appearance="light"] .tool-rail button[data-tooltip]::before { background: rgba(250,251,252,0.96); }
-html[data-color-appearance="light"] :is(.toolbox-launcher, .help-launcher) { color: var(--ink); }
-html[data-color-appearance="light"] :is(.toolbox-launcher, .help-launcher)::before { background: linear-gradient(rgba(40,55,72,0.118), transparent); }
-html[data-color-appearance="light"] :is(.toolbox-launcher, .help-launcher):is(:hover, .is-active) { background: linear-gradient(145deg, rgba(40,55,72,0.097), rgba(110,151,255,.18)); box-shadow: inset 0 1px 1px rgba(255,255,255,0.5), 0 12px 34px rgba(29,43,60,0.082); }
 html[data-color-appearance="light"] .help-center-modal { background: color-mix(in srgb, var(--surface-strong) 98%, rgba(242,243,244,1)); box-shadow: 0 34px 110px rgba(29,43,60,0.139), inset 0 1px 0 rgba(255,255,255,0.5); }
 html[data-color-appearance="light"] .help-shortcut-grid kbd { box-shadow: inset 0 -1px 0 rgba(29,43,60,0.067); }
 html[data-color-appearance="light"] .is-performance-mode.is-node-dragging .disy-node { box-shadow: 0 7px 18px rgba(29,43,60,0.038); }
@@ -1027,28 +1018,6 @@ html[data-color-appearance="light"] .asset-details-panel { box-shadow: -12px 0 3
 html[data-color-appearance="light"] .image-output-toggles i { background: rgba(40,55,72,0.067); }
 html[data-color-appearance="light"] .image-output-toggles [aria-checked="true"] i:after { background: rgba(255,255,255,1); }
 html[data-color-appearance="light"] .appearance-options::before { box-shadow: 0 1px 5px rgba(29,43,60,0.029),inset 0 1px rgba(255,255,255,0.5); }
-html[data-color-appearance="light"] .toolbox-drop-zone { color: var(--ink); background: linear-gradient(145deg, rgba(250,251,252,1), rgba(250,251,252,1)); box-shadow: inset 0 1px rgba(255,255,255,0.5); }
-html[data-color-appearance="light"] .toolbox-drop-zone:enabled:is(:hover, .is-drag-over) { background: rgba(255,255,255,1); }
-html[data-color-appearance="light"] .toolbox-drop-zone small { color: var(--muted); }
-html[data-color-appearance="light"] .toolbox-panel select { color-scheme: light; }
-html[data-color-appearance="light"] .watermark-tool :is(.watermark-file, .watermark-player-controls, .watermark-options, .watermark-export) button,
-html[data-color-appearance="light"] .watermark-tool .watermark-primary { color: var(--ink); background: rgba(250,251,252,1); }
-html[data-color-appearance="light"] .watermark-tool :is(.watermark-file, .watermark-player-controls, .watermark-options, .watermark-export) button:enabled:hover { background: rgba(255,255,255,1); }
-html[data-color-appearance="light"] .watermark-region { color: var(--ink); box-shadow: 0 0 0 1px rgba(29,43,60,0.144); }
-html[data-color-appearance="light"] .watermark-player-controls > span { color: var(--ink); }
-html[data-color-appearance="light"] .watermark-options > p,
-html[data-color-appearance="light"] .watermark-export > small,
-html[data-color-appearance="light"] .watermark-export > div { color: var(--ink); }
-html[data-color-appearance="light"] .watermark-export { border-top: 1px solid rgba(55,69,85,0.08); }
-html[data-color-appearance="light"] .watermark-tool .watermark-primary:is(a, :enabled):hover { border-color: rgba(55,69,85,0.23); background: rgba(255,255,255,1); }
-html[data-color-appearance="light"] .watermark-result { border-top: 1px solid rgba(55,69,85,0.08); }
-html[data-color-appearance="light"] .watermark-result > :is(video, img) { background: rgba(242,243,244,1); }
-html[data-color-appearance="light"] .watermark-link { background: rgba(250,251,252,1); }
-html[data-color-appearance="light"] .watermark-link :is(input, select, button) { background: rgba(250,251,252,1); color: var(--ink); }
-html[data-color-appearance="light"] .watermark-link input::placeholder { color: var(--muted); }
-html[data-color-appearance="light"] .watermark-link button:enabled:hover { background: rgba(255,255,255,1); }
-html[data-color-appearance="light"] .watermark-link button:disabled { background: rgba(255,255,255,1); color: var(--ink); }
-html[data-color-appearance="light"] .watermark-link .watermark-link-pick { color: var(--ink); }
 html[data-color-appearance="light"] .canvas-layers.is-floating { box-shadow: var(--chrome-shadow), 0 20px 52px rgba(29,43,60,0.08); }
 html[data-color-appearance="light"] .local-cutout-dialog { box-shadow: 0 24px 90px rgba(29,43,60,0.112); }
 html[data-color-appearance="light"] .local-cutout-preview { background: rgba(250,251,252,1); }

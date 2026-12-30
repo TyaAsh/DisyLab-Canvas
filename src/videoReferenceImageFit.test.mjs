@@ -119,7 +119,7 @@ test('provider output ratio mismatches are surfaced without mistaking small enco
 })
 
 test('workspace exports keep both the original and prepared reference snapshots referenced by a request',async()=>{
-  const transport=asModule('export const providerFetch = globalThis.fetch')
+  const transport=asModule('export const providerFetch = globalThis.fetch; export const isDesktopApp = () => false')
   const source=(await compile('./workspaceBundle.ts')).replace("'./providerTransport'",JSON.stringify(transport))
   const {collectReferencedMediaIds}=await import(asModule(source))
   const ids=collectReferencedMediaIds({outputHistory:[{referenceInputs:[{mediaId:'prepared',originalMediaId:'original'}]}]})

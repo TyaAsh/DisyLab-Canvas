@@ -23,7 +23,7 @@ export const reflectionSurfaces = [
   '.skill-glass-select-menu', '.image-skill-popover', '.agent-composer-popover',
   '.agent-parameter-popover', '.agent-image-parameter-popover', '.project-settings-popover',
   '.project-brand-menu', '.canvas-switcher-menu', '.credits-popover',
-  '.welcome-agent-composer', '.toolbox-panel', '.transfer-modal', '.help-center-modal',
+  '.welcome-agent-composer', '.transfer-modal', '.help-center-modal',
   '.expanded-text-editor', '.output-history-modal',
 ].join(',')
 

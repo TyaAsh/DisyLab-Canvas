@@ -3,9 +3,19 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 const code = ts.transpileModule(await readFile(new URL('./mcpPairing.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
-const { parseMcpTicket, parseMcpConnectionLink } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
+const { createMcpConnectionMessage, parseMcpTicket, parseMcpConnectionLink } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
 const ticket = { port: 45678, code: 'a'.repeat(43) }
 const fragment = value => '#disylab-mcp=' + Buffer.from(JSON.stringify(value)).toString('base64url')
+
+test('copied connection instructions carry the exact current site for online and local pages', () => {
+  for (const origin of ['https://disylab.pages.dev', 'http://127.0.0.1:1420', 'http://localhost:1420', 'http://127.0.0.1:1421']) {
+    const message = createMcpConnectionMessage(origin)
+    const args = JSON.parse(message.match(/\{[^}]+\}/)[0])
+    assert.deepEqual(args, { app_url: origin + '/' })
+    assert.ok(message.includes('先不要生成'))
+    assert.ok(!message.includes('disylab-mcp='))
+  }
+})
 
 test('a full link pasted into another browser at the same origin yields the original ticket', () => {
   const origin = 'http://127.0.0.1:1420'

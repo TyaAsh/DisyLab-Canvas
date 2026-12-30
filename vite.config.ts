@@ -17,7 +17,6 @@ import tls from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { onRequestGet as serveToolboxMedia } from './functions/toolbox/media.js'
 import { onRequest as relayProvider } from './functions/provider/[[path]].js'
 import { mediaHostAllowed } from './functions/apiyi/media.js'
 import { readMediaWithFallback } from './scripts/mediaRelayTransport.ts'
@@ -208,7 +207,7 @@ const apiYiMediaRelayPlugin: Plugin = {
         const rawPath = requestTarget.pathname
           .replace(/^\/hfsy\/?/, '')
           .replace(/^\/+/, '')
-        const rootCatalogRequest = request.method === 'GET' && rawPath === '__root__/api/pricing'
+        const rootCatalogRequest = request.method === 'GET' && ['__root__/api/pricing', '__root__/api/pricing/success-rates'].includes(rawPath)
         const rootAccountRequest = request.method === 'GET' && new Set(['__root__/api/usage/token/fund', '__root__/api/usage/token/', '__root__/api/log/token', '__root__/api/status', '__root__/dashboard/billing/usage', '__root__/dashboard/billing/subscription']).has(rawPath)
         const rootUploadRequest = request.method === 'POST' && /^__root__\/pg\/creative-center\/(image|video)-upload$/.test(rawPath)
         if (rawPath.startsWith('__root__/') && !rootCatalogRequest && !rootAccountRequest && !rootUploadRequest) {
@@ -414,24 +413,6 @@ export default defineConfig({
           })
           const response = await relayProvider({ request })
           res.writeHead(response.status, Object.fromEntries(response.headers))
-          if (response.body) await pipeline(Readable.fromWeb(response.body), res)
-          else res.end()
-        } catch {
-          if (!res.headersSent) res.writeHead(502)
-          res.end()
-        }
-      })
-    },
-  }, {
-    name: 'toolbox-shared-media',
-    configureServer(server) {
-      server.middlewares.use('/toolbox/media', async (req, res, next) => {
-        if (req.method !== 'GET') return next()
-        const task = new AbortController()
-        res.once('close', () => task.abort())
-        try {
-          const response = await serveToolboxMedia({ request: new Request(`http://127.0.0.1/toolbox/media${req.url || ''}`, { signal: task.signal }) })
-          res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
           if (response.body) await pipeline(Readable.fromWeb(response.body), res)
           else res.end()
         } catch {

@@ -7,7 +7,7 @@
  * SPDX-FileCopyrightText: 2026 DisyLab
  * SPDX-License-Identifier: LicenseRef-DisyLab-Proprietary
  */
-import { providerFetch } from './providerTransport'
+import { isDesktopApp, providerFetch } from './providerTransport'
 
 /** Binary DisyLab workspace bundle — avoids giant base64 JSON string limits. */
 
@@ -374,6 +374,13 @@ export async function reinflateBundleMedia(
 }
 
 export async function triggerBlobDownload(blob: Blob, fileName: string) {
+  if (isDesktopApp()) {
+    const { nativeInvoke, storeNativeBlob } = await import('./desktopNative')
+    const marker = await storeNativeBlob(blob)
+    const saved = await nativeInvoke<string | null>('desktop_save_download', { blobId: marker.__disylab_blob__, name: fileName })
+    if (!saved) throw new DOMException('已取消保存', 'AbortError')
+    return
+  }
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

@@ -5,8 +5,7 @@
     "/visionary/*",
     "/hfsy/*",
     "/hfsy-reference-relay",
-    "/provider/*",
-    "/toolbox/media"
+    "/provider/*"
   ],
   "exclude": []
 }

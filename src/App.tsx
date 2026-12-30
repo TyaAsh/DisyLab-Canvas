@@ -78,7 +78,7 @@ import { JimengConnection } from './JimengConnection'
 import { isJimengCliBase, JIMENG_LOCAL_BASE, JIMENG_LOCAL_CREDENTIAL, jimengVideoRatios } from './jimengCli'
 import { createContext, Fragment, forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { GenerationRequestError, aspectRatioErrorSummary, readRecoverableVideo, recoverGeneratedVideoTask, isRecoverableVideoError, normalizeOriginalImageBlob, readImageSourceBlob, publicImageSourceUrl, publishHfsyReferenceImage, publishHfsyVideoReferenceVideo, videoReferenceRules, videoReferenceSettingsIssue, videoModeLimits, supportsImageEditMask, imageReferenceRules, hfsyVideoLimits, isHfsyNativeSeedance, seedanceVideoDefaults, getImageModelCapabilities, getGrsaiVideoCapabilities, resolveImageModelOptions, type ImageOutput, type ImageQuality } from './imageApi'
+import { GenerationRequestError, aspectRatioErrorSummary, readRecoverableVideo, recoverGeneratedVideoTask, isRecoverableVideoError, normalizeOriginalImageBlob, readImageSourceBlob, publicImageSourceUrl, publishHfsyReferenceImage, publishHfsyVideoReferenceVideo, videoReferenceRules, videoReferenceSettingsIssue, videoModeLimits, supportsImageEditMask, supportsHfsyLocalTransparentEdit, imageReferenceRules, hfsyVideoLimits, isHfsyNativeSeedance, seedanceVideoDefaults, getImageModelCapabilities, getGrsaiVideoCapabilities, resolveImageModelOptions, type ImageOutput, type ImageQuality } from './imageApi'
 import { ImageOutputToggles } from './skill-ui/ImageOutputToggles'
 import { StorageDataManager } from './StorageDataManager'
 import type { StorageEntry, StorageInventory } from './storageInventory'
@@ -90,7 +90,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { Map as MapIcon } from 'lucide-react'
-import { CanvasUtilities } from './CanvasUtilities'
 
 const LightingSpherePreview = lazy(() => import('./LightingSpherePreview'))
 import {
@@ -253,7 +252,6 @@ import { loadAgentTaskHistory, saveAgentTaskHistory, type AgentTask } from './ag
 import { listProjectAgentSessions, loadFilmCheckpoint, saveFilmCheckpoint, type AgentSessionRecord } from './localDb'
 
 const AgentPanel = lazy(() => import('./AgentPanel').then(({ AgentPanel }) => ({ default: AgentPanel })))
-const ToolboxPanel = lazy(() => import('./ToolboxPanel').then(({ ToolboxPanel }) => ({ default: ToolboxPanel })))
 const LocalCutoutDialog = lazy(() => import('./LocalCutoutDialog').then(({ LocalCutoutDialog }) => ({ default: LocalCutoutDialog })))
 const PromptLibraryPanel = lazy(() => import('./PromptLibraryPanel').then((module) => ({ default: module.PromptLibraryPanel })))
 
@@ -3652,6 +3650,7 @@ function App() {
   const [activeVideoNodeId, setActiveVideoNodeId] = useState<string | null>(null)
   const [activeAudioNodeId,setActiveAudioNodeId]=useState<string|null>(null)
   const [previewImageNodeId, setPreviewImageNodeId] = useState<string | null>(null)
+  const [previewDownloadStatus, setPreviewDownloadStatus] = useState('')
   const [previewImageIndex, setPreviewImageIndex] = useState(0)
   const [previewImageDirection, setPreviewImageDirection] = useState(1)
   const [previewVideoNodeId, setPreviewVideoNodeId] = useState<string | null>(null)
@@ -3765,10 +3764,6 @@ function App() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [performanceMonitorOpen, setPerformanceMonitorOpen] = useState(false)
   const [manualPerformanceMode, setManualPerformanceMode] = useState(false)
-  const [toolboxOpen, setToolboxOpen] = useState(false)
-  const [toolboxLoaded, setToolboxLoaded] = useState(false)
-  const openToolbox = () => { setToolboxLoaded(true); setToolboxOpen(true) }
-  const closeToolbox = useCallback(() => setToolboxOpen(false), [])
   const [projectOpen, setProjectOpen] = useState(false)
   const [projectHomeOpen, setProjectHomeOpen] = useState(true)
   const projectHomeOpenRef = useRef(true)
@@ -3821,7 +3816,6 @@ function App() {
       setProjectSettingsOpen(false)
       setNodeSearchOpen(false)
       setHelpOpen(false)
-      setToolboxOpen(false)
       setAgentOpen(false)
       setAgentCanvasPicking(false)
     } else if (history.state?.disyView !== 'project') {
@@ -9717,6 +9711,7 @@ function App() {
       ? previewImageNode.data.imageVariants.map((variant, index) => ({
           id: variant.id,
           url: variant.url,
+          mediaId: variant.mediaId,
           alt: variant.fileName || `生成图片 ${index + 1}`,
           fileName: imageFileName(variant.fileName || `disy-image-${index + 1}`, variant.url),
         }))
@@ -9724,6 +9719,7 @@ function App() {
         ? [{
             id: `preview-${previewImageNode.id}`,
             url: previewImageNode.data.imageUrl,
+            mediaId: previewImageNode.data.imageMediaId,
             alt: previewImageNode.data.fileName || '图片预览',
             fileName: imageFileName(previewImageNode.data.fileName || 'disy-image', previewImageNode.data.imageUrl),
           }]
@@ -9736,6 +9732,7 @@ function App() {
   const openNodeImagePreview = useCallback((nodeId: string) => {
     const node = nodes.find((item) => item.id === nodeId)
     if (!node?.data.imageUrl) return
+    setPreviewDownloadStatus('')
     const variants = node.data.imageVariants ?? []
     const activeIndex = variants.findIndex((variant) => (
       variant.id === node.data.activeImageVariantId || variant.url === node.data.imageUrl
@@ -11779,7 +11776,7 @@ function App() {
     let issue: string | undefined
     if (!count && references.length) issue = '当前图像模型不支持参考图'
     else if (references.length > count) issue = `当前模型最多支持 ${count} 张参考图（已选 ${references.length} 张）`
-    else if (hfsy && output === 'transparent-png' && sources.some((url) => !url)) issue = '透明背景生成需要可公开访问的参考图链接'
+    else if (hfsy && output === 'transparent-png' && !supportsHfsyLocalTransparentEdit(base, model) && sources.some((url) => !url)) issue = '透明背景生成需要可公开访问的参考图链接'
     return {
       kind: 'image', model, base, issue,
       entries: references.map((entry, index) => ({
@@ -14852,6 +14849,7 @@ function App() {
   }
 
   const downloadSelectedImages = async (nodeOverride?: CanvasNode[]) => {
+    if (previewImageNodeId) setPreviewDownloadStatus('正在准备下载…')
     const imageNodes = (nodeOverride ?? getSelectedNodesWithGroupChildren())
       .filter((node) => Boolean(node.data.imageUrl))
     if (!imageNodes.length) {
@@ -14867,22 +14865,25 @@ function App() {
     try {
       for (let index = 0; index < imageNodes.length; index += 1) {
         const node = imageNodes[index]
-        const blob = await readImageSourceBlob(node.data.imageUrl!)
+        const saved = node.data.imageMediaId ? await loadHistoryMedia(node.data.imageMediaId).catch(() => null) : null
+        const blob = saved?.blob ?? await readImageSourceBlob(node.data.imageUrl!)
         await triggerBlobDownload(blob, safeFileName(node, index, blob.type))
       }
       setToastMessage(`已下载 ${imageNodes.length} 张图片`)
+      if (previewImageNodeId) setPreviewDownloadStatus(`已开始下载 ${imageNodes.length} 张图片`)
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      setToastMessage('下载失败，请检查浏览器文件保存权限')
+      if (error instanceof DOMException && error.name === 'AbortError') { if (previewImageNodeId) setPreviewDownloadStatus('已取消保存'); return }
+      setToastMessage(error instanceof Error ? `下载失败：${error.message}` : '下载失败')
+      if (previewImageNodeId) setPreviewDownloadStatus(error instanceof Error ? `下载失败：${error.message}` : '下载失败')
     }
   }
 
-  const downloadImageUrl = async (imageUrl: string, fileName: string) => {
+  const downloadImageUrl = async (imageUrl: string, fileName: string, mediaId?: string) => {
     const node: CanvasNode = {
       id: 'download-only',
       type: 'disy',
       position: { x: 0, y: 0 },
-      data: { kind: 'upload', title: fileName, body: '', imageUrl, fileName },
+      data: { kind: 'upload', title: fileName, body: '', imageUrl, imageMediaId: mediaId, fileName },
     }
     await downloadSelectedImages([node])
   }
@@ -17806,6 +17807,8 @@ function App() {
           </div>
         </div>
 
+        <button type="button" className="canvas-help-shortcut" aria-label="帮助与快捷键" title="帮助与快捷键" onClick={() => setHelpOpen(true)}><CircleHelp size={16}/></button>
+
         <AnimatePresence>
           {layersOpen && <CanvasLayersPanel key={`${activeProjectId}:${activeCanvasId}`} layers={canvasLayers} selectedIds={selectedNodeIds}
             docked={layersDocked} canGroup={nodes.filter((node) => node.selected && !node.parentId && node.data.kind !== 'group').length >= 2}
@@ -18311,12 +18314,6 @@ function App() {
             <button aria-label="设置" data-tooltip="设置" onClick={openApiSettings}>
               <Settings2 size={18} />
             </button>
-            <button className="mobile-rail-only" aria-label="文件工具箱" data-tooltip="文件工具箱" onClick={openToolbox}>
-              <BriefcaseBusiness size={18} />
-            </button>
-            <button className="mobile-rail-only" aria-label="帮助" data-tooltip="帮助" onClick={() => setHelpOpen(true)}>
-              <CircleHelp size={18} />
-            </button>
           </nav>
           <button type="button" className="floating-chrome agent-launcher" aria-label="Disy 与您对话" data-tooltip="Disy 与您对话" aria-expanded={agentOpen} aria-controls="disy-agent-panel" onClick={() => { setAgentOpen((open) => !open); setAgentCanvasPicking(false) }}>
             <span className="disy-agent-avatar agent-launcher-avatar" aria-hidden="true"><img src="/disy-logo-ui.png" alt="" /></span>
@@ -18341,10 +18338,6 @@ function App() {
           </motion.section>}
         </AnimatePresence>
 
-        <CanvasUtilities onToolbox={openToolbox} onHelp={() => setHelpOpen(true)} />
-        <Suspense fallback={null}>
-          {toolboxLoaded && <ToolboxPanel open={toolboxOpen} onClose={closeToolbox} />}
-        </Suspense>
 
         <AnimatePresence>
           {helpOpen && (
@@ -18945,8 +18938,9 @@ function App() {
             >
               <header className="image-preview-toolbar" onPointerDown={(event) => event.stopPropagation()}>
                 <span>{safePreviewImageIndex + 1} / {previewImageItems.length}</span>
+                {previewDownloadStatus && <small role="status" className="image-preview-download-status">{previewDownloadStatus}</small>}
                 <div>
-                  <button type="button" className="image-preview-action" onClick={() => void downloadImageUrl(previewImage.url, previewImage.fileName)}><Download size={16} /><span>下载</span></button>
+                  <button type="button" className="image-preview-action" onClick={() => void downloadImageUrl(previewImage.url, previewImage.fileName, previewImage.mediaId)}><Download size={16} /><span>下载</span></button>
                   <button type="button" className="image-preview-action" onClick={() => saveImageUrlToAssets(previewImage.url, previewImage.fileName, previewImageNode ? getNodeDisplayTitle(previewImageNode.data) : previewImage.fileName)}><Library size={16} /><span>加入资产库</span></button>
                   <span className="image-preview-toolbar-divider" />
                   <button type="button" aria-label="关闭图片预览" onClick={() => setPreviewImageNodeId(null)}>

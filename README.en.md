@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0.3-77bdf2" />
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1.3-77bdf2" />
 </p>
 
 > [!IMPORTANT]
@@ -47,15 +47,21 @@ Projects are stored in your current browser, rather than synchronized to a cloud
 
 ## Recent improvements
 
+**2.1.3 · 2026-12-30** — see [CHANGELOG](CHANGELOG.md) for release details.
+
+- **Model catalog:** retain account-authorized text models, improve default model ranking, and restore reviewed video generation, editing, and extension routes.
+- **Transparency and downloads:** selected image models accept local references for transparent-background edits; downloads prefer saved originals and show status and failures.
+- **MCP connections:** Codex, Grok Build, and WorkBuddy instructions carry the current web address. The desktop app uses its own built-in connector.
+- **Windows launcher:** checks Node.js, installs dependencies on first launch, and reuses a running local server.
+
 - **Instant language switching:** choose Simplified Chinese, Traditional Chinese, or English under Settings → Language & display. No reload or navigation is needed.
 - **Natural Agent conversations:** Smart mode decides when to suggest directions or proceed; Collaborate reviews a proposal first; Generate directly reduces unnecessary confirmation. Missing or conflicting requirements still receive an explanation.
 - **Your model, your settings:** choose image/video models and supported parameters in the composer. Agent video offers reference generation, video editing, and start/end frames, subject to the model's capabilities.
-- **Updated image controls:** Seedream 5.5 includes 21:9 and 9:21. Transparent-background and GIF switches appear only for supported connections and models. Canvas nodes and Agent share the same capability rules.
+- **Updated image controls:** Supported image models include 21:9 and 9:21. Transparent-background and GIF switches appear only for supported connections and models. Canvas nodes and Agent share the same capability rules.
 - **Editable messages:** hover over your sent message to copy or edit it in place. The main composer remains available, and messages include timestamps.
 - **Clearer results and errors:** browse multiple images or video versions. Output history shows successful and failed requests, with the actual error when available.
 - **Reference framing:** center references without stretching. Requests to preserve complete content use content-preserving framing; the generation model may still alter details.
 - **Consistent dialogs:** unified size and appearance, clearer English category spacing, and no duplicate Auto option.
-- Project memory, the old team-role interface, and MUSE integration have been removed.
 - **Review and recover local data**: Storage now lives in the same settings window. Browse retained database content by category, preview media beneath its record, download originals, or restore them to the canvas. Cleanup checks references and requires confirmation.
 
 
@@ -67,7 +73,7 @@ Start with a purpose and mood, or provide exact dimensions, quantity, model, and
 
 ## Organize your work
 
-Keep text, images, videos, references, and results on connected canvas nodes. Reorder references, choose a main result from multiple versions, and reuse materials through the asset library. Image tools include regional editing, outpainting, background removal, and grid splitting; video tools include frame capture and cropping. The inspiration library, reusable Skills, and local file toolbox support repeatable workflows.
+Keep text, images, videos, references, and results on connected canvas nodes. Reorder references, choose a main result from multiple versions, and reuse materials through the asset library. Image tools include regional editing, outpainting, background removal, and grid splitting; video tools include frame capture and cropping. The inspiration library and reusable Skills support repeatable workflows.
 
 ![DisyLab asset library](docs/assets/y2k-assets.png)
 
@@ -82,13 +88,13 @@ npm ci
 npm run dev
 ```
 
-Open **http://127.0.0.1:1420/**. On Windows, after installing dependencies once, double-click **启动 DisyLab.vbs** in the project folder. It starts the local web app if necessary and opens your browser; repeated launches reuse the running service. After restarting Windows, double-click it again. Startup logs live in **.local/run/** and are excluded from the repository.
+Open **http://127.0.0.1:1420/**. On Windows, install Node.js 22.12+, extract the complete project, and double-click **[Start-DisyLab.cmd](Start-DisyLab.cmd)**. It installs dependencies on first launch, starts the local web app, and opens your browser. Keep the launcher with the rest of the project. **启动 DisyLab.vbs** offers a quiet launch once dependencies are ready. Repeated launches reuse the running service. Startup logs live in **.local/run/** and are excluded from the repository.
 
-This repository publishes the web application and local web launcher, without the desktop installer project.
+This repository maintains the web application and local web launcher. The private desktop project is maintained separately.
 
 ## Data and privacy
 
-Projects, assets, history, and conversations are stored locally in the browser. Back up with .disy exports. API keys stay in the current tab session and are excluded from project exports. Generation sends prompts and selected references to your configured provider. HFSY video references may be uploaded temporarily so the provider can access them, normally expiring after four hours. Never include API keys in public screenshots or issues.
+Projects, assets, history, and conversations are stored locally in the browser. Back up with .disy exports. API keys stay in the current tab session and are excluded from project exports. Generation sends prompts and selected references to your configured provider. Video references may be uploaded temporarily so the provider can access them, normally expiring after four hours. Never include API keys in public screenshots or issues.
 
 ## Checks and deployment
 

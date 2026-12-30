@@ -12,6 +12,32 @@ function setup(){
 }
 const result=request=>new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)})
 const complete=tx=>new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})
+test('desktop transactions expose their scoped objectStoreNames for storage scanning', async () => {
+ const s=setup(),tx=s.db.transaction(['canvases','history-media'],'readonly'),done=complete(tx)
+ assert.deepEqual(Array.from(tx.objectStoreNames),['canvases','history-media'])
+ assert.equal(tx.objectStoreNames.contains('canvases'),true)
+ assert.equal(tx.objectStoreNames.contains('assets'),false)
+ assert.deepEqual(Array.from(s.db.transaction('canvases').objectStoreNames),['canvases'])
+ await done
+})
+test('real storage inspection scans the native facade without loading blobs or modifying records', async t => {
+ const s=setup()
+ s.rows.set('workspace-projects',new Map([['p',{id:'p',name:'Project'}]]))
+ s.rows.set('canvases',new Map([['c',{id:'c',projectId:'p',nodes:[{data:{imageMediaId:'used'}}]}]]))
+ s.rows.set('history-media',new Map([['used',{id:'used',blob:new Blob(['original'])}],['orphan',{id:'orphan',blob:new Blob(['unused'])}]]))
+ const decoded=[];s.storage.decode=async(value,metadataOnly)=>{decoded.push(metadataOnly);return structuredClone(value)}
+ const compile=async file=>ts.transpileModule(await fs.readFile(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+ const moduleUrl=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64')
+ const inventory=moduleUrl(await compile('./storageInventory.ts'))
+ const localDb=(await compile('./localDb.ts')).replace(/import \{[^}]+\} from '\.\/agentProject';?/, 'const withoutLegacyAgentSettings=value=>value;').replace("'./storageInventory'",JSON.stringify(inventory)).replace("import('./desktopDatabase')","Promise.resolve({openDesktopDatabase:async()=>globalThis.__storageTestDatabase})")
+ for(const [name,value] of [['window',{__TAURI_INTERNALS__:{}}],['__storageTestDatabase',s.db]]){const previous=Object.getOwnPropertyDescriptor(globalThis,name);Object.defineProperty(globalThis,name,{configurable:true,value});t.after(()=>previous?Object.defineProperty(globalThis,name,previous):delete globalThis[name])}
+ const {inspectLocalStorage}=await import(moduleUrl(localDb))
+ const result=await inspectLocalStorage()
+ assert.equal(result.categories.find(category=>category.id==='projects').entries.length,1)
+ assert.equal(result.categories.find(category=>category.id==='media').entries.length,2)
+ assert.deepEqual(result.unusedMediaIds,['orphan'])
+ assert.ok(result.bytes>0);assert.ok(decoded.length>0&&decoded.every(Boolean));assert.equal(s.batches.length,0)
+})
 test('SQLite facade keeps callback-added updates in one atomic write batch and reads its own writes',async()=>{
  const s=setup(),tx=s.db.transaction(['canvases','workspace-projects'],'readwrite'),done=complete(tx)
  const store=tx.objectStore('canvases');store.put({id:'one',projectId:'p',value:1})

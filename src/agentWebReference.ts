@@ -1,5 +1,5 @@
 import type { AgentWebReference } from './agent'
-import { limitedBody } from './sharedMedia'
+import { limitedBody } from './boundedResponse'
 
 export function publicAgentReferenceUrl(value: string) {
   const url = URL.parse(value.trim())

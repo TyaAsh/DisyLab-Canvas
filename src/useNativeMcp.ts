@@ -43,10 +43,11 @@ export function useNativeMcp(enabled: boolean, workspace: McpWorkspace, project:
   }, [enabled])
   const authorize = async (write: boolean, generate: boolean) => {
     setBusy(true); setError('')
-    try { const next = { projectId: project.id, projectName: project.name, write, generate: write && generate }; await nativeInvoke('native_mcp_authorize', { grant: next }); acceptGrant(next) }
-    catch (e) { setError(String(e)) } finally { setBusy(false) }
+    try { const next = { projectId: project.id, projectName: project.name, write, generate: write && generate }; await nativeInvoke('native_mcp_authorize', { grant: next }); acceptGrant(next); return true }
+    catch (e) { setError(String(e)); return false } finally { setBusy(false) }
   }
   const disconnect = async () => { setError(''); try { await nativeInvoke('native_mcp_authorize', { grant: null }); acceptGrant(null) } catch (e) { setError(String(e)) } }
   const configure = (client: string, install: boolean) => nativeInvoke<{ path: string; config: string; backup?: string }>('native_mcp_config', { client, install })
-  return { grant, clients, running, exports, error, busy, open, setOpen, activities, authorize, disconnect, configure }
+  const launchCodex = () => nativeInvoke<void>('native_mcp_launch_codex')
+  return { grant, clients, running, exports, error, busy, open, setOpen, activities, authorize, disconnect, configure, launchCodex }
 }

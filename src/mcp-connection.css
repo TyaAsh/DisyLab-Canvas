@@ -136,5 +136,25 @@ html[data-color-appearance="light"] .mcp-settings-panel .mcp-copy-control .mcp-c
 .mcp-settings-panel .mcp-help-section>details{margin:0;padding:0;border-top:1px solid var(--line);}
 .mcp-settings-panel .mcp-help-section>details>summary{min-height:46px;padding:12px 0;box-sizing:border-box;font-weight:500;line-height:1.7;}
 .mcp-settings-panel .mcp-help-section>details>a{display:inline-block;margin:0 0 18px;line-height:1.7;}
+.mcp-settings-panel .mcp-client-picker{margin:14px 0;}
+.mcp-settings-panel .mcp-client-picker>button{min-height:70px;padding:11px 13px;}
+.mcp-settings-panel .mcp-client-picker small{margin-top:0;}
+.mcp-quick-start{display:grid;gap:12px;margin:16px 0 18px;padding:18px;border:1px solid var(--accent-border,var(--line));border-radius:13px;background:color-mix(in srgb,var(--accent) 5%,var(--surface));}
+.mcp-settings-panel .mcp-quick-start h3{margin:0;font-size:16px;}
+.mcp-settings-panel .mcp-quick-start>p{margin:0;max-width:none;color:var(--muted);}
+.mcp-quick-step{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;}
+.mcp-quick-step>span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--accent-soft);color:var(--ink);font-size:11px;font-weight:700;}
+.mcp-quick-step>div{min-width:0;}
+.mcp-quick-step strong{font-size:13px;}
+.mcp-settings-panel .mcp-quick-step p{margin:4px 0 8px;max-width:none;font-size:12px;}
+.mcp-quick-step .mcp-code-row{margin-top:7px;}
+.mcp-quick-permissions{display:flex;flex-wrap:wrap;gap:9px 18px;}
+.mcp-quick-permissions label{display:flex;align-items:center;gap:7px;font-size:12px;}
+.mcp-quick-permissions input{accent-color:var(--accent);}
+.mcp-settings-panel .mcp-quick-start>.mcp-primary-button{display:inline-flex;align-items:center;gap:8px;justify-self:start;min-height:40px;padding:8px 14px;}
+.mcp-settings-panel .mcp-quick-next{font-size:12px;}
+.mcp-settings-panel .mcp-advanced-setup{margin-top:14px;}
+.mcp-settings-panel .mcp-advanced-setup>summary{padding:9px 0;font-weight:600;}
+.mcp-settings-panel .mcp-advanced-setup .mcp-setup-steps{margin-top:10px;}
 @media(max-width:768px){.mcp-settings-panel .mcp-help-section{margin-left:26px;}}
 @media(max-width:480px){.mcp-settings-panel .mcp-help-section{margin-left:0;}}

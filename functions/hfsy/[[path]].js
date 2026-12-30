@@ -20,7 +20,7 @@ export async function onRequest({ request }) {
     return Response.json({ error: { message: '不支持的 HFSY 上游地址' } }, { status: 400, headers: CORS })
   }
   const rawPath = requestUrl.pathname.replace(/^\/hfsy\/?/, '').replace(/^\/+/, '')
-  const rootCatalog = request.method === 'GET' && rawPath === '__root__/api/pricing'
+  const rootCatalog = request.method === 'GET' && ['__root__/api/pricing', '__root__/api/pricing/success-rates'].includes(rawPath)
   const rootAccount = request.method === 'GET' && new Set(['__root__/api/usage/token/fund', '__root__/api/usage/token/', '__root__/api/log/token', '__root__/api/status', '__root__/dashboard/billing/usage', '__root__/dashboard/billing/subscription']).has(rawPath)
   const rootUpload = request.method === 'POST' && /^__root__\/pg\/creative-center\/(image|video)-upload$/.test(rawPath)
   if (rawPath.startsWith('__root__/') && !rootCatalog && !rootAccount && !rootUpload) {

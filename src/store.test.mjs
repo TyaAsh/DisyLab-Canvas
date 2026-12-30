@@ -29,8 +29,8 @@ test('private desktop seeds only managed HFSY models and persists choices withou
  const saved=JSON.parse(local.getItem('disy-desktop-models'))
  assert.equal(saved.connections[0].apiKey,undefined);assert.equal(saved.connections[0].balanceToken,undefined);assert.ok(saved.connections[0].models.every(model=>model.enabled===Boolean(model.id==='video-upscale'||hfsyVideoVariant(model.id)||['text','audio','image'].includes(model.capability))))
 })
-async function setup(t,settings,secrets={}) {
-  const local=memory([['disy-api-settings',JSON.stringify(settings)]])
+async function setup(t,settings,secrets={},desktopSettings) {
+  const local=memory([['disy-api-settings',JSON.stringify(settings)],...(desktopSettings ? [['disy-desktop-models',JSON.stringify(desktopSettings)]] : [])])
   const session=memory([['disy-api-secrets',JSON.stringify(secrets)],['disy-api-balance-tokens',JSON.stringify(secrets)]])
   for(const [name,value] of [['localStorage',local],['sessionStorage',session]]) {
     const before=Object.getOwnPropertyDescriptor(globalThis,name)
@@ -40,6 +40,34 @@ async function setup(t,settings,secrets={}) {
   const {useDisyStore}=await import(data(source+`\n// isolated store ${instance++}`))
   return {store:useDisyStore,local,session}
 }
+
+test('old desktop catalogs recover all three Muse entries after an account refresh and retain them on restart', async t => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { __TAURI_INTERNALS__: {} } })
+  t.after(() => before ? Object.defineProperty(globalThis, 'window', before) : delete globalThis.window)
+  const cached = { connections: [{ id: 'desktop-hfsy', modelsFetchedAt: '2026-12-23T00:00:00Z', models: [{ id: 'wan-3.0-720', name: 'Wan', capability: 'video', enabled: true }] }] }
+  const { store, local } = await setup(t, {}, {}, cached)
+  const initial = store.getState().apiSettings
+  assert.deepEqual(initial.connections[0].models.map(model => model.id), ['wan-3.0-720'])
+  const museIds = ['muse-video-2.0','muse-video-2.0-edit','muse-video-2.0-extend']
+  const { mergeProviderCatalog, CATALOG_SYNC_KEY } = await import(sync)
+  const { reviewedHfsyModels } = await import(catalog)
+  assert.notEqual(CATALOG_SYNC_KEY, 'disylab.provider-catalog-sync.v12')
+  const incoming = reviewedHfsyModels().filter(model => [...museIds, 'wan-3.0-720'].includes(model.id))
+  const merged = mergeProviderCatalog(initial.connections[0].models, incoming, () => false)
+  store.getState().saveApiSettings({ ...initial, connections: [{ ...initial.connections[0], models: merged, modelsFetchedAt: new Date().toISOString() }] })
+  const { useDisyStore } = await import(data(source + `\n// Muse desktop restart ${instance++}`))
+  const reloaded = useDisyStore.getState().apiSettings.connections[0]
+  for (const id of museIds) {
+    const model = reloaded.models.find(model => model.id === id)
+    assert.ok(model?.enabled)
+    assert.equal(model.capability, 'video')
+  }
+  const { groupVideoModelChoices } = await import(families)
+  const choices = groupVideoModelChoices(reloaded.models.map(model => ({ connection: reloaded, model })))
+  assert.deepEqual(choices.filter(choice => choice.family?.brand === 'Meta').map(choice => choice.model.name), ['Muse Video 2.0','Muse Video 2.0 · 编辑','Muse Video 2.0 · 续写'])
+  assert.equal(local.getItem('disy-desktop-models').includes('desktop-managed'), false)
+})
 const models=[{id:'sd-2.5-720',name:'SD 2.5',capability:'video',enabled:true},{id:'MUSE_video',name:'Removed',capability:'video',enabled:true},{id:'alias',name:'Meta Muse Image',capability:'image',enabled:true}]
 
 test('model descriptions and billing units survive save and reload without serializing arbitrary metadata',async t=>{

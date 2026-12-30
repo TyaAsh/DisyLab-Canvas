@@ -41,6 +41,8 @@ export function manageHfsyVideoModels(baseUrl: string, models: ApiModelConfig[])
   if (!isHfsyVideoBase(baseUrl)) return models
   let changed = false
   const next = models.map(model => {
+    // Text-family restoration must not undo an explicit user opt-out.
+    if (model.capability === 'text' && !hfsyVideoVariant(model.id) && model.manuallyEnabled === false) return model
     const metadata = model.metadata?.price ? model.metadata : hfsyCatalogMetadata(model.id)
     const price = metadata?.price
     const managedOther = model.id === 'video-upscale' || model.capability === 'text' || model.capability === 'audio'

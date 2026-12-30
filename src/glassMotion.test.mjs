@@ -87,7 +87,7 @@ test('reflection follows the actual hit target and copies bounds/radius without 
   assert.notEqual(overlay.style['--glass-angle'], before)
   assert.equal(f.target.style, undefined)
   assert.match(f.target.selector, /\.disy-shell button:not\(:disabled\)/)
-  assert.match(f.target.selector, /\.toolbox-panel/)
+  assert.match(f.target.selector, /\.help-center-modal/)
   f.dispose(); assert.equal(f.overlays.length, 0); assert.equal(f.listeners.size, 0)
 })
 

@@ -184,7 +184,7 @@ const skillConversation = await import(asModule((await compileModule('./skills/c
   .replace("'./manifests/official/film'", JSON.stringify(filmManifestModule))
   .replace("'./guides'", JSON.stringify(asModule(await compileModule('./skills/guides.ts'))))))
 const webReference = await import(asModule((await compileModule('./agentWebReference.ts'))
-  .replace("'./sharedMedia'", JSON.stringify(asModule(await compileModule('./sharedMedia.ts'))))))
+  .replace("'./boundedResponse'", JSON.stringify(asModule(await compileModule('./boundedResponse.ts'))))))
 
 test('web references read through the fixed reader and keep the original source on the card', async () => {
   const source = webReference.publicAgentReferenceUrl('https://example.com/campaign#hero')

@@ -33,7 +33,7 @@ test('reviewed catalog exposes all thirteen SD 2.6 variants and the three image 
  assert.equal(rows.filter(x=>x.id.startsWith('sd-2.6-')).length,13)
  for(const id of ['seedream-5.5-1.5k','seedream-5.5-2k','seedream-5.5-3k']) assert.equal(rows.find(x=>x.id===id).capability,'image')
  assert.equal(rows.some(x=>catalog.isExcludedHfsyModel(x.id)),false)
- const cached=['Doubao-Seedance-2.0','Doubao-Seedance-2.0-fast','Doubao-Seedance-2.0-mini','Doubao-Seedance-2.5','sd-2.6-720','seedream-5.5-3k'].map(model)
+  const cached=['Doubao-Seedance-2.0','Doubao-Seedance-2.0-fast','Doubao-Seedance-2.0-mini','Doubao-Seedance-2.5','sd-2.6-720','seedream-5.5-3k'].map(id=>({...model(id),capability:'video'}))
  assert.deepEqual(sync.pruneHfsyCachedModels({baseUrl:'https://www.hfsyapi.cn/v1',models:cached}).map(x=>x.id),['sd-2.6-720','seedream-5.5-3k'])
 })
 test('existing unchecked lists acquire mainstream defaults exactly as new catalogs do', () => {
@@ -83,7 +83,7 @@ test('new catalogs remove retired models rather than retaining stale entries', (
 })
 
 test('HFSY caches retain documented images while pruning undocumented price-page omissions',()=>{
- const connection={baseUrl:'https://www.hfsyapi.cn/v1',modelsFetchedAt:'2026-12-08T00:00:00Z',models:[model('sd-2.5-flash-720',true),model('gpt-image-2.6-flare',true),model('sd-2.5-480-fixed',true)]}
+ const connection={baseUrl:'https://www.hfsyapi.cn/v1',modelsFetchedAt:'2026-12-08T00:00:00Z',models:[{...model('sd-2.5-flash-720',true),capability:'video'},{...model('gpt-image-2.6-flare',true),capability:'image'},{...model('sd-2.5-480-fixed',true),capability:'video'}]}
  assert.deepEqual(sync.pruneHfsyCachedModels(connection).map(m=>m.id),['gpt-image-2.6-flare','sd-2.5-480-fixed'])
  const current={...connection,modelsFetchedAt:'2026-12-18T00:00:00Z'}
  assert.deepEqual(sync.pruneHfsyCachedModels(current).map(m=>m.id),['gpt-image-2.6-flare','sd-2.5-480-fixed'])
@@ -138,6 +138,16 @@ test('an audio model keeps its user-selected API protocol after a catalog refres
  const previous=[{id:'custom-audio',name:'自有音频',capability:'audio',enabled:true,manuallyEnabled:true,audioProtocol:'task'}]
  const next=sync.mergeProviderCatalog(previous,[{id:'custom-audio',name:'音频模型',capability:'audio'}],()=>true)
  assert.equal(next[0].audioProtocol,'task');assert.equal(next[0].enabled,true)
+})
+test('HFSY cached text families survive pruning without overriding manual choices', () => {
+  const models=[model('gpt-6.2-sol',true,true),model('claude-sonnet-5-5',false,false),model('gemini-4-neon',true),model('glm-5.3-flash',false)]
+  const kept=sync.pruneHfsyCachedModels({baseUrl:'https://www.hfsyapi.cn/v1',models})
+  assert.deepEqual(kept.map(m=>m.id),models.map(m=>m.id))
+  assert.equal(kept.find(m=>m.id==='claude-sonnet-5-5').enabled,false)
+  const refreshed=sync.mergeProviderCatalog(kept,models,()=>false)
+  assert.equal(refreshed.find(m=>m.id==='claude-sonnet-5-5').enabled,false)
+  assert.equal(refreshed.find(m=>m.id==='gpt-6.2-sol').enabled,true)
+  assert.equal(refreshed.find(m=>m.id==='gemini-4-neon').enabled,true)
 })
 
 test('fixed HappyWan prices charge per output, never multiply by video duration',()=>{

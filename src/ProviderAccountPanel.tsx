@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import type { ApiConnection } from './store'
+import { HfsySuccessRates } from './HfsySuccessRatePanel'
 import { fetchHfsyAccount, fetchHfsyAccountLogs, getCachedHfsyAccount, HfsyAccountError, isConnectedHfsyAccount, restoreHfsyAccountCache, type HfsyAccountSnapshot } from './hfsyAccount'
 import './provider-account.css'
 
@@ -81,6 +82,7 @@ export function ProviderAccountPanel({ connections, onConfigure, selectedConnect
       <div><span>当前密钥额度</span><strong className={snapshot?.keyUnlimited ? 'is-text' : ''}>{loading && !snapshot ? '查询中…' : snapshot?.keyUnlimited ? '不设单独上限' : money(snapshot?.keyAvailable)}</strong><small>{snapshot?.keyUnlimited ? '使用账户余额，并非无限余额' : '只属于当前密钥的可用额度'}</small></div>
       <div><span>当前密钥已用</span><strong>{loading && !snapshot ? '查询中…' : money(snapshot?.keySpent)}</strong><small>{snapshot?.expiresAt ? `到期：${new Date(snapshot.expiresAt * 1000).toLocaleDateString('zh-CN')}` : '独立统计当前密钥'}</small></div>
     </div>
+    <HfsySuccessRates models={connection.models} baseUrl={connection.baseUrl} />
     {snapshot?.stale && <p className="account-stale-note" role="status">部分数据为上次成功记录，当前尚未更新。记录时间：{new Date(snapshot.updatedAt).toLocaleString('zh-CN')}。</p>}
     {error && <p className="account-error" role="alert">{error}<button type="button" disabled={loading || retryAt > Date.now()} onClick={refreshAccount}>{retryAt > Date.now() ? '冷却中' : '重试'}</button></p>}
     {!!snapshot?.warnings.length && <div className="account-warnings" role="status">{snapshot.warnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
