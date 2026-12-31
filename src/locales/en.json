@@ -68,6 +68,7 @@
   "{0} 不支持视频参考，请选择支持视频参考的模型": "{0} does not accept video references. Choose another model",
   "{0} 不支持音频参考": "{0} does not accept audio references",
   "{0} 厂商返回：{1}": "{0} provider response: {1}",
+  "{0}{1} 厂商返回：{2}": "{0}{1} Provider response: {2}",
   "{0} 导入失败": "Failed to import {0}",
   "{0} 到 {1}": "{0} to {1}",
   "{0} 定义角色/IP的身份锚点、头身比、轮廓、五官、配色、服装层级、材质、标志道具、表情边界与禁止项；同时定义世界规则、地标、空间关系和光线。": "{0} Define character identity, proportions, silhouette, facial features, colors, clothing, materials, props, expression limits and exclusions, plus world rules, landmarks, spatial relationships and lighting.",

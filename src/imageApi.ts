@@ -139,6 +139,7 @@ const HFSY_R2_IMAGE_HOST = '38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorag
 const HFSY_R2_PUBLIC_IMAGE_HOSTS = new Set([
   'pub-a98e4d27479c4297afc750e61fd14050.r2.dev',
   'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev',
+  'pub-036db8a645bc44729a9db7958383141b.r2.dev',
 ])
 const VISIONARY_POLL_INTERVAL_MS = 3_000
 const VISIONARY_MAX_CONSECUTIVE_POLL_ERRORS = 5
@@ -2649,7 +2650,10 @@ function hfsyFailureDetail(payload: unknown) {
   const data = root.data && typeof root.data === 'object' ? root.data as Record<string, unknown> : undefined
   for (const value of [data?.fail_reason, root.fail_reason, data?.error, root.error, root.success === false ? root.message : undefined]) {
     const reason = typeof value === 'string' ? value.trim() : value && typeof value === 'object' && 'message' in value && typeof value.message === 'string' ? value.message.trim() : ''
-    if (reason) return `${reason}\n厂商返回：${sanitizeAdminLogJson(payload)}`
+    if (reason) {
+      const status = extractProviderTaskStatus(payload)
+      return `${reason}${status ? `\n厂商任务状态：${status}` : ''}\n厂商返回：${sanitizeAdminLogJson(payload)}`
+    }
   }
   return root.success === false ? `HFSY 返回请求失败\n厂商返回：${sanitizeAdminLogJson(payload)}` : ''
 }
@@ -4141,7 +4145,10 @@ export async function generateRemoteImages(
   const hfsySeedream55 = isHfsySeedream55Model(settings.baseUrl, settings.model)
   let publicHfsyReferences = hfsy ? referenceImages.map(publicImageSourceUrl) : []
   const hfsyNano3 = Boolean(hfsy && /^nano-banana-3(?:-8k)?$/i.test(settings.model))
-  const useHfsyNativeImage = Boolean(hfsy && (hfsySeedream55 || hfsyNano3 || publicHfsyReferences.every(Boolean)))
+  // Nano 2.1 accepts hosted references on image/create; its OpenAI images route
+  // rejects the model when a local logo/reference makes the generic route win.
+  const hfsyNano21 = Boolean(hfsy && /^nano-banana-2\.1$/i.test(settings.model))
+  const useHfsyNativeImage = Boolean(hfsy && (hfsySeedream55 || hfsyNano3 || hfsyNano21 || publicHfsyReferences.every(Boolean)))
   if (hfsy) {
     const invalid = (detail: string): never => { throw new GenerationRequestError('platform', 'HFSY 图片参数不符合模型要求', `${detail}。图片生成尚未提交。`) }
     const promptLimit = hfsyCatalogMetadata(settings.model)?.limits?.prompt ?? 5_000
@@ -4165,7 +4172,7 @@ export async function generateRemoteImages(
     if (!rows.length) throw new GenerationRequestError('platform', 'HFSY Nano Banana 没有返回图片地址', sanitizeAdminLogJson(payload))
     return rows
   }
-  if (hfsySeedream55 || hfsyNano3) {
+  if (hfsySeedream55 || hfsyNano3 || hfsyNano21) {
     publicHfsyReferences = await Promise.all(referenceImages.map((source, index) => publicHfsyReferences[index]
       ?? publishHfsyReferenceImage(settings, source, options.signal, 'image')))
   }

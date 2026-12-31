@@ -76,7 +76,7 @@ test('media relay accepts the actual HFSY Jianying download family without forwa
   assert.equal(await response.text(),'video bytes')
 })
 
-for (const host of ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev']) {
+for (const host of ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev', 'pub-036db8a645bc44729a9db7958383141b.r2.dev']) {
 test(`HFSY public R2 preview images are relayed using the exact confirmed host ${host}`, async t => {
  const source=`https://${host}/images/preview.png?signature=keep%2Bthis%3D`
  assert.equal(mediaHostAllowed(new URL(source)),true)

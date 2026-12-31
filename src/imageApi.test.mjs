@@ -1791,7 +1791,7 @@ test('archive reader routes existing Qixinai URLs through the relay and preserve
   assert.equal(await image.text(), await original.text())
 })
 
-for (const host of ['38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com', 'pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev']) {
+for (const host of ['38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com', 'pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev', 'pub-036db8a645bc44729a9db7958383141b.r2.dev']) {
 test(`R2 generated images and saved references use the media relay with the original signed URL: ${host}`,async t=>{
   browserGlobal(t,'window',{setTimeout,clearTimeout,location:{href:'http://localhost/'}})
   const source=`https://${host}/image/result.png?X-Amz-Signature=test-only&X-Amz-Expires=3600`
@@ -2114,6 +2114,26 @@ test('reference rules report model limits with the actual image or video dimensi
   assert.match(referenceMediaIssue({ width: 900, height: 900, bytes: 21 * 1024 ** 2 }, hfsy.media({ kind: 'image' })), /不能超过 20 MB/)
   assert.equal(api.videoReferenceRules('https://grsaiapi.com/v1', 'minimax-h3').frames, false)
   assert.equal(api.videoReferenceRules('https://api.x.ai/v1', 'grok-imagine-video-1.5').videos, 0)
+})
+
+test('HFSY Nano Banana 2.1 hosts a local logo and submits one native request, never the Imagen-only route', async (t) => {
+  mockImageFileReader(t)
+  browserGlobal(t, 'window', { setTimeout, clearTimeout })
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (String(url).startsWith('data:')) return new Response(Buffer.from('89504e470d0a1a0a', 'hex'), { headers:{ 'Content-Type':'image/png' } })
+    calls.push({ url:String(url), body:init.body && JSON.parse(init.body) })
+    if (String(url).endsWith('/files/image-upload')) return Response.json({ success:true, data:{ url:'https://cdn.example.test/logo.png' } })
+    assert.equal(String(url), '/hfsy/v1/image/create')
+    return Response.json({ status:'completed', images:[{ url:'https://example.test/character.png' }] })
+  })
+  const result = await api.generateRemoteImages(
+    { baseUrl:'https://www.hfsyapi.cn/v1', apiKey:'mock', model:'nano-banana-2.1' },
+    { prompt:'character sheet', count:1, aspectRatio:'16:9', resolution:'2K', referenceImages:['data:image/png;base64,iVBORw0KGgo=','https://example.test/style.png'] },
+  )
+  assert.equal(result[0].url, 'https://example.test/character.png')
+  assert.deepEqual(calls.map(call=>call.url), ['/hfsy/v1/files/image-upload','/hfsy/v1/image/create'])
+  assert.deepEqual(calls[1].body, { model:'nano-banana-2.1', prompt:'character sheet', size:'2048x1152', reference_images:['https://cdn.example.test/logo.png','https://example.test/style.png'] })
 })
 
 test('HFSY Seedream 5.5 exposes 1K/2K and six references and sends a native image request', async (t) => {
@@ -2818,6 +2838,11 @@ test('HFSY recovery bypasses a stale query snapshot using another GET form witho
 test('Muse new operations require a source video and use the documented HFSY schema',async t=>{
  const bodies=[];t.mock.method(globalThis,'fetch',async(url,init={})=>{if(init.method==='POST'){bodies.push(JSON.parse(init.body));return Response.json({id:'muse-task',status:'completed',result_url:'https://fixture/muse.mp4'})}return new Response('video',{headers:{'Content-Type':'video/mp4'}})})
  for(const model of ['muse-video-2.0-edit','muse-video-2.0-extend']){const settings={baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'fake',model};const options={prompt:'接着原片继续行走',seconds:5,size:'16:9',aspectRatio:'16:9',mode:'all_reference'};await assert.rejects(api.generateRemoteVideo(settings,options));assert.equal(bodies.length,model.endsWith('extend')?1:0);await api.generateRemoteVideo(settings,{...options,referenceVideos:['https://fixture/source.mp4']});assert.deepEqual(bodies.at(-1),{model,prompt:options.prompt,duration:5,ratio:'16:9',resolution:'720p',videos:['https://fixture/source.mp4']})}
+})
+
+test('HFSY task errors expose terminal status before long inputs truncate the diagnostic',async t=>{
+ t.mock.method(globalThis,'fetch',async(_url,init)=>{assert.equal(init.method,'GET');return Response.json({data:{id:'failed-existing-task',detail:{input:{prompt:'long context '.repeat(2000)}},status:'failed',fail_reason:'Muse upstream temporary error'},success:true})})
+ await assert.rejects(api.resumeHfsyVideoTask({baseUrl:'https://www.hfsyapi.cn/v1',apiKey:'test-only',model:'muse-video-2.0-extend'},'failed-existing-task'),error=>{assert.match(error.detail.slice(0,2000),/Muse upstream temporary error/);assert.match(error.detail.slice(0,2000),/厂商任务状态：failed/);return true})
 })
 
 test('Muse first frame submits the real first-frame field with fixed 720p output',async t=>{

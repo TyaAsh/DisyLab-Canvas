@@ -12,7 +12,7 @@ export function mediaHostAllowed(url) {
       || /^v\d+-octo-download\.jianying\.com$/i.test(url.hostname)
       || /^v\d+-dreamnia\.jimeng\.com$/i.test(url.hostname)
       || url.hostname === '38c0cdaab27ccdf82263188fbcf94809.r2.cloudflarestorage.com'
-      || ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev'].includes(url.hostname)
+      || ['pub-a98e4d27479c4297afc750e61fd14050.r2.dev', 'pub-ff594ec3a397435b94c6fdc09d2ff442.r2.dev', 'pub-036db8a645bc44729a9db7958383141b.r2.dev'].includes(url.hostname)
       || (url.hostname === '8899c23401e9d8eb6bf66cf5e6a08877.r2.cloudflarestorage.com' && url.pathname.startsWith('/video/')))
 }
 
